@@ -3,6 +3,8 @@
 
 #include "Logic.h"
 
+#include <deque>
+
 namespace Rando {
 
 namespace Logic {
@@ -253,6 +255,210 @@ void FindReachableRegions(RandoRegionId currentRegion, std::set<RandoRegionId>& 
             FindReachableRegions(connectedRegionId, reachableRegions, regionTimeStates);
         }
     }
+}
+
+namespace {
+
+struct RegionEdge {
+    std::function<bool()>* condition;
+    RandoRegionId target;
+};
+
+struct RegionSearchState {
+    bool isReached = false;
+    bool hasTime = false;
+    bool isQueued = false;
+    bool hasEdges = false;
+    RegionTimeState time{};
+    std::vector<RegionEdge> edges;
+    std::vector<size_t> failedEdges;
+    std::vector<bool> firedEvents;
+};
+
+// Reaches the same fixed point as repeated FindReachableRegions passes, but evaluates an edge again only when its
+// source region widened its time or an event fired. Assumes conditions only grow with events and time.
+class ReachabilitySearch {
+  public:
+    ReachabilitySearch(const std::set<RandoRegionId>& roots,
+                       const std::unordered_map<RandoRegionId, RegionTimeState>& timeStates) {
+        for (const auto& [region, time] : timeStates) {
+            RegionSearchState& state = State(region);
+            state.hasTime = true;
+            state.time = time;
+        }
+        for (RandoRegionId root : roots) {
+            State(root).isReached = true;
+            Queue(root);
+        }
+    }
+
+    void Run() {
+        while (true) {
+            ExploreQueue();
+            if (!FireEvents()) {
+                return;
+            }
+            RetryFailedEdges();
+        }
+    }
+
+    void Export(std::set<RandoRegionId>& reachableRegions,
+                std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates) const {
+        for (size_t index = 0; index < mStates.size(); index++) {
+            const RandoRegionId region = static_cast<RandoRegionId>(index);
+            if (mStates[index].isReached) {
+                reachableRegions.insert(region);
+            }
+            if (mStates[index].hasTime) {
+                regionTimeStates[region] = mStates[index].time;
+            }
+        }
+    }
+
+  private:
+    // A deque, so growing it for a newly reached region keeps references to the others valid.
+    std::deque<RegionSearchState> mStates;
+    std::vector<RandoRegionId> mQueue;
+
+    RegionSearchState& State(RandoRegionId region) {
+        const size_t index = static_cast<size_t>(region);
+        if (index >= mStates.size()) {
+            mStates.resize(index + 1);
+        }
+        return mStates[index];
+    }
+
+    void Queue(RandoRegionId region) {
+        RegionSearchState& state = State(region);
+        if (!state.isQueued) {
+            state.isQueued = true;
+            mQueue.push_back(region);
+        }
+    }
+
+    void ExploreQueue() {
+        while (!mQueue.empty()) {
+            const RandoRegionId region = mQueue.back();
+            mQueue.pop_back();
+            Explore(region);
+        }
+    }
+
+    static void BuildEdges(RandoRegionId region, RegionSearchState& state) {
+        RandoRegion& source = Regions[region];
+        for (auto& [connectedRegionId, condition] : source.connections) {
+            state.edges.push_back({ &condition.first, connectedRegionId });
+        }
+        for (auto& [exitId, regionExit] : source.exits) {
+            const std::optional<RandoRegionId> rerouted = sExitRedirect ? sExitRedirect(exitId, region) : std::nullopt;
+            if (rerouted == RR_MAX) {
+                continue;
+            }
+            state.edges.push_back({ &regionExit.condition, rerouted.value_or(GetRegionIdFromEntrance(exitId)) });
+        }
+        state.hasEdges = true;
+    }
+
+    void Explore(RandoRegionId region) {
+        RegionSearchState& state = State(region);
+        state.isQueued = false;
+        RandoRegion& source = Regions[region];
+        if (!state.hasTime) {
+            state.time = { .timeSlices = TimeLogic::GetOwnedTimeSlices(), .canStayOverTime = source.canStayOverTime };
+            state.hasTime = true;
+        }
+        if (state.time.canStayOverTime) {
+            state.time.timeSlices = TimeLogic::ExpandTimeForward(state.time.timeSlices, source);
+        }
+        if (!state.hasEdges) {
+            BuildEdges(region, state);
+        }
+        const uint64_t time = state.time.timeSlices;
+        state.failedEdges.clear();
+        for (size_t edge = 0; edge < state.edges.size(); edge++) {
+            if (!TryEdge(source.sceneId, state.edges[edge], time)) {
+                state.failedEdges.push_back(edge);
+            }
+        }
+    }
+
+    bool TryEdge(SceneId scene, const RegionEdge& edge, uint64_t time) {
+        gCurrentRegionTime = time;
+        gCurrentRegionScene = scene;
+        if (!(*edge.condition)()) {
+            return false;
+        }
+        Reach(edge.target, time);
+        return true;
+    }
+
+    void Reach(RandoRegionId target, uint64_t time) {
+        const RegionTimeState incoming = { .timeSlices = time, .canStayOverTime = Regions[target].canStayOverTime };
+        RegionSearchState& state = State(target);
+        if (state.hasTime && TimeStateCovers(state.time, incoming)) {
+            return;
+        }
+        state.time = state.hasTime ? MergeTimeStates(state.time, incoming) : incoming;
+        state.isReached = state.isReached || !state.hasTime;
+        state.hasTime = true;
+        Queue(target);
+    }
+
+    bool FireEvents() {
+        bool hasFired = false;
+        for (size_t index = 0; index < mStates.size(); index++) {
+            RegionSearchState& state = mStates[index];
+            if (!state.isReached) {
+                continue;
+            }
+            const RandoRegionId region = static_cast<RandoRegionId>(index);
+            gCurrentRegionTime = state.time.timeSlices;
+            SetCurrentRegionScene(region);
+            auto& events = Regions[region].events;
+            state.firedEvents.resize(events.size(), false);
+            for (size_t event = 0; event < events.size(); event++) {
+                if (!state.firedEvents[event] && events[event].second()) {
+                    RANDO_EVENTS[events[event].first]++;
+                    state.firedEvents[event] = true;
+                    hasFired = true;
+                }
+            }
+        }
+        return hasFired;
+    }
+
+    void RetryFailedEdges() {
+        for (size_t index = 0; index < mStates.size(); index++) {
+            RegionSearchState& state = mStates[index];
+            if (!state.isReached || state.isQueued) {
+                continue;
+            }
+            const RandoRegionId region = static_cast<RandoRegionId>(index);
+            const RandoRegion& source = Regions[region];
+            const bool canWiden = state.time.canStayOverTime &&
+                                  TimeLogic::ExpandTimeForward(state.time.timeSlices, source) != state.time.timeSlices;
+            if (canWiden) {
+                Queue(region);
+                continue;
+            }
+            std::vector<size_t> stillFailed;
+            for (size_t edge : state.failedEdges) {
+                if (!TryEdge(source.sceneId, state.edges[edge], state.time.timeSlices)) {
+                    stillFailed.push_back(edge);
+                }
+            }
+            state.failedEdges = std::move(stillFailed);
+        }
+    }
+};
+
+} // namespace
+
+void ExpandReachableWorld(std::set<RandoRegionId>& reachableRegions,
+                          std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates) {
+    ReachabilitySearch search(reachableRegions, regionTimeStates);
+    search.Run();
+    search.Export(reachableRegions, regionTimeStates);
 }
 
 // clang-format off

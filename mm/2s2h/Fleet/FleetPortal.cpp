@@ -109,20 +109,38 @@ void Depart(const std::string& portal) {
     FleetGame_RequestSwitch(&destination);
 }
 
+constexpr const char* kUnreadableSave = "MM could not read its save for this file. Nothing on disk was changed: "
+                                        "restart Fleet to load its last saved copy.";
+constexpr const char* kMissingSave =
+    "MM's save for this file is missing. Fleet kept its last saved copy: restart Fleet to restore it.";
+
+bool IsLoadedSaveValid() {
+    return std::memcmp(gSaveContext.save.saveInfo.playerData.newf, "ZELDA3", 6) == 0;
+}
+
+// False for a file MM was never saved in, the only case where this session may start a new MM save.
+bool HasCommittedSave() {
+    const auto hasSave = reinterpret_cast<bool (*)(const char*)>(FleetGame_GetHostFunction("HasCommittedSave"));
+    return hasSave != nullptr && hasSave("mm");
+}
+
 void OpenSave() {
-    FileSelectState* fileSelect = static_cast<FileSelectState*>(std::calloc(1, sizeof(FileSelectState)));
     nlohmann::json saveFile;
     if (SaveManager_ReadSaveFile(SaveManager_GetFileName(gSaveContext.fileNum + 1), saveFile) != 0) {
-        std::free(fileSelect);
-        throw std::runtime_error("cannot open MM Fleet save");
+        throw std::runtime_error(kUnreadableSave);
     }
+    FileSelectState* fileSelect = static_cast<FileSelectState*>(std::calloc(1, sizeof(FileSelectState)));
     fileSelect->isOwlSave[gSaveContext.fileNum + FILE_NUM_OWL_SAVE_OFFSET] =
         saveFile.is_object() && saveFile.contains("owlSave");
     std::vector<u8> buffer(SAVE_BUFFER_SIZE);
     SramContext sram = {};
     sram.saveBuf = buffer.data();
+    SaveManager_TakeUnreadableHostedSave();
     Sram_OpenSave(fileSelect, &sram);
     std::free(fileSelect);
+    if (SaveManager_TakeUnreadableHostedSave() || !IsLoadedSaveValid()) {
+        throw std::runtime_error(kUnreadableSave);
+    }
 }
 
 void BootIntoPlay(const Arrival& arrival) {
@@ -133,6 +151,9 @@ void BootIntoPlay(const Arrival& arrival) {
     if (SaveManager_SlotExists(arrival.slot)) {
         OpenSave();
     } else {
+        if (HasCommittedSave()) {
+            throw std::runtime_error(kMissingSave);
+        }
         FleetAutomaticSave automatic;
         Sram_InitNamedSave(arrival.slot, kDefaultPlayerName);
         if (FleetRuntime_HasSession() && !IS_RANDO) {

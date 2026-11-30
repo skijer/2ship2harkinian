@@ -7,6 +7,7 @@ extern "C" {
 #endif
 void FleetCycle_Capture(void);
 void FleetCycle_Restore(void);
+void FleetRuntime_ForgetExchanges(void);
 
 int32_t FleetRuntime_ResolveExit(int32_t entrance, int beforeNative);
 int FleetRuntime_CompleteTransition(void);

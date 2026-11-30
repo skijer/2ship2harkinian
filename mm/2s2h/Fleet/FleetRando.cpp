@@ -586,6 +586,7 @@ void FinishRequest() {
     sOracleModItems.clear();
     sFleetStartingItems.clear();
     FleetCrossDungeon_Reset();
+    RandoLogic_ReleaseWorld();
 }
 
 void InitRandoHeadless() {
@@ -782,6 +783,7 @@ void FleetRando_SetOwnedItems(const char* itemsJson) {
 }
 
 char* FleetRando_GetReachableChecks(void) {
+    RandoLogic_HoldWorld();
     RandoSeedGenerationScope modApiScope;
     for (const RandoItemId item : sOracleModItems) {
         RandoItems_Give(item);
@@ -790,25 +792,7 @@ char* FleetRando_GetReachableChecks(void) {
     std::set<RandoRegionId> reachable;
     std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState> timeStates;
     crossRoutes.Roots(reachable, timeStates);
-    std::set<std::pair<RandoEvent, std::function<bool()>>*> applied;
-    bool changed = true;
-    while (changed) {
-        const size_t previousSize = reachable.size();
-        for (RandoRegionId region : std::set<RandoRegionId>(reachable)) {
-            Rando::Logic::FindReachableRegions(region, reachable, timeStates);
-        }
-        changed = reachable.size() != previousSize;
-        for (RandoRegionId regionId : reachable) {
-            Rando::Logic::SetCurrentRegionTime(timeStates, regionId);
-            for (auto& event : Rando::Logic::Regions[regionId].events) {
-                if (!applied.contains(&event) && event.second()) {
-                    RANDO_EVENTS[event.first]++;
-                    applied.insert(&event);
-                    changed = true;
-                }
-            }
-        }
-    }
+    Rando::Logic::ExpandReachableWorld(reachable, timeStates);
 
     nlohmann::json names = nlohmann::json::array();
     for (RandoRegionId regionId : reachable) {
@@ -819,7 +803,7 @@ char* FleetRando_GetReachableChecks(void) {
             }
         }
     }
-    crossRoutes.Remember(reachable, timeStates);
+    crossRoutes.Remember(std::move(reachable), std::move(timeStates));
     return CopyString(names.dump());
 }
 

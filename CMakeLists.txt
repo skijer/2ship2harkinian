@@ -13,7 +13,7 @@ set(SPDLOG_LEVEL_OFF 6)
 set(SPDLOG_MIN_CUTOFF SPDLOG_LEVEL_TRACE CACHE STRING "cutoff at trace")
 set(PROJECT_BUILD_NAME "Battler Bravo" CACHE STRING "" FORCE)
 # 2S2H [Unbound] Bump when cutting a release: the tag is "${PROJECT_VERSION}-${PROJECT_FORK_VERSION}"
-set(PROJECT_FORK_VERSION "unbound0.3.6" CACHE STRING "" FORCE)
+set(PROJECT_FORK_VERSION "unbound0.3.7" CACHE STRING "" FORCE)
 set(PROJECT_TEAM "github.com/harbourmasters" CACHE STRING "" FORCE)
 
 execute_process(
@@ -215,6 +215,16 @@ set(GBI_S32_VTX ON)
 ################################################################################
 # Sub-projects
 ################################################################################
+# A game hands its log formatter to the host's logger, so the host and both games must build against one spdlog.
+# This is Shipwright's rule: a system spdlog older than 1.10 is replaced by the same fetched release.
+find_package(spdlog 1.10 QUIET)
+if(NOT spdlog_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(spdlog GIT_REPOSITORY https://github.com/gabime/spdlog.git GIT_TAG v1.16.0
+                         OVERRIDE_FIND_PACKAGE)
+    FetchContent_MakeAvailable(spdlog)
+endif()
+
 add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship)
 target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
 

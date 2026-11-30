@@ -1,6 +1,7 @@
 #include "global.h"
 #include "z64horse.h"
 #include "2s2h/Fleet/FleetRuntimeBridge.h"
+#include "2s2h/SaveManager/SaveSections.h"
 #include "overlays/gamestates/ovl_file_choose/z_file_select.h"
 #include <string.h>
 #include "BenPort.h"
@@ -1309,6 +1310,15 @@ void Sram_ResetSaveFromMoonCrash(SramContext* sramCtx) {
     gSaveContext.powderKegTimer = 0;
     gSaveContext.unk_1014 = 0;
     gSaveContext.jinxTimer = 0;
+
+    // #region 2S2H
+    // The save sections still described the cycle that was lost: left ahead of the save, Fleet's receipts
+    // would keep every item delivered since the last cycle save from being granted again.
+    if (!CHECK_NEWF(gSaveContext.save.saveInfo.playerData.newf)) {
+        SaveSections_RereadLast(gSaveContext.fileNum);
+        FleetRuntime_ForgetExchanges();
+    }
+    // #endregion
 }
 
 static u16 sOwlWarpEntrances[OWL_WARP_MAX - 1] = {

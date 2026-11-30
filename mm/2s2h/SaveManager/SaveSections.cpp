@@ -3,6 +3,8 @@
 #include <map>
 #include <unordered_map>
 
+#include <spdlog/spdlog.h>
+
 #include "SaveManager.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
@@ -30,7 +32,13 @@ const char* VariantKey(bool isOwlSave) {
 void ReadAll(const nlohmann::json& sections) {
     for (const auto& [name, section] : sSections) {
         const bool present = sections.is_object() && sections.contains(name);
-        section.read(present ? sections[name] : nlohmann::json());
+        // One section a newer or older build wrote differently must not take the whole save down with it.
+        try {
+            section.read(present ? sections[name] : nlohmann::json());
+        } catch (const std::exception& error) {
+            SPDLOG_ERROR("Save section {} could not be read and starts empty: {}", name, error.what());
+            section.read(nlohmann::json());
+        }
     }
 }
 
@@ -43,13 +51,16 @@ void RegisterHooksOnce() {
 
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveInit>(
         [](s16 fileNum) { ReadAll(nlohmann::json()); });
-    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveLoad>([](s16 fileNum) {
-        auto lastRead = sLastReadByFile.find(SaveManager_GetFileName(fileNum + 1));
-        ReadAll(lastRead == sLastReadByFile.end() ? nlohmann::json() : lastRead->second);
-    });
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveLoad>(
+        [](s16 fileNum) { SaveSections_RereadLast(fileNum); });
 }
 
 } // namespace
+
+extern "C" void SaveSections_RereadLast(int16_t fileNum) {
+    auto lastRead = sLastReadByFile.find(SaveManager_GetFileName(fileNum + 1));
+    ReadAll(lastRead == sLastReadByFile.end() ? nlohmann::json() : lastRead->second);
+}
 
 void SaveSections_Register(const std::string& name, SaveSectionWrite write, SaveSectionRead read) {
     RegisterHooksOnce();

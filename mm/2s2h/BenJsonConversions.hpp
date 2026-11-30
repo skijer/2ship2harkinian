@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 #include "build.h"
+#include "2s2h/Fleet/FleetGame.h"
 
 extern "C" {
 #include "z64save.h"
@@ -26,6 +27,20 @@ inline void from_json(const json& j, DpadSaveInfo& dpadEquips) {
     }
 }
 
+inline const json& FindSaved(const json& j, const char* key) {
+    static const json absent;
+    const auto found = j.find(key);
+    return found != j.end() ? *found : absent;
+}
+
+// A build that adds checks or options grows these arrays: an older save's missing tail loads as never touched,
+// and a newer save's extra tail is ignored, so neither build loses the file.
+template <typename T, size_t N> void ReadSavedArray(const json& saved, T (&target)[N], const T& missing = T{}) {
+    for (size_t i = 0; i < N; i++) {
+        target[i] = saved.is_array() && i < saved.size() ? saved[i].get<T>() : missing;
+    }
+}
+
 inline void to_json(json& j, const RandoSaveCheck& randoSaveCheck) {
     j = json{
         { "randoItemId", randoSaveCheck.randoItemId },
@@ -39,13 +54,13 @@ inline void to_json(json& j, const RandoSaveCheck& randoSaveCheck) {
 }
 
 inline void from_json(const json& j, RandoSaveCheck& randoSaveCheck) {
-    j.at("randoItemId").get_to(randoSaveCheck.randoItemId);
-    j.at("eligible").get_to(randoSaveCheck.eligible);
-    j.at("cycleObtained").get_to(randoSaveCheck.cycleObtained);
-    j.at("obtained").get_to(randoSaveCheck.obtained);
-    j.at("shuffled").get_to(randoSaveCheck.shuffled);
-    j.at("skipped").get_to(randoSaveCheck.skipped);
-    j.at("price").get_to(randoSaveCheck.price);
+    randoSaveCheck.randoItemId = j.value("randoItemId", RI_UNKNOWN);
+    randoSaveCheck.eligible = j.value("eligible", false);
+    randoSaveCheck.cycleObtained = j.value("cycleObtained", false);
+    randoSaveCheck.obtained = j.value("obtained", false);
+    randoSaveCheck.shuffled = j.value("shuffled", false);
+    randoSaveCheck.skipped = j.value("skipped", false);
+    randoSaveCheck.price = j.value("price", u16{ 0 });
 }
 
 inline void to_json(json& j, const RandoSaveInfo& rando) {
@@ -64,24 +79,17 @@ inline void to_json(json& j, const RandoSaveInfo& rando) {
 }
 
 inline void from_json(const json& j, RandoSaveInfo& rando) {
-    j.at("randoInf").get_to(rando.randoInf);
-    const json& events = j.at("randoEvents");
-    for (size_t i = 0; i < ARRAY_COUNT(rando.randoEvents); i++) {
-        rando.randoEvents[i] = i < events.size() ? events[i].get<u8>() : 0;
-    }
-    j.at("randoSaveChecks").get_to(rando.randoSaveChecks);
+    constexpr s8 kKeysNeverCounted = -1;
+    ReadSavedArray(FindSaved(j, "randoInf"), rando.randoInf);
+    ReadSavedArray(FindSaved(j, "randoEvents"), rando.randoEvents);
+    ReadSavedArray(FindSaved(j, "randoSaveChecks"), rando.randoSaveChecks);
     j.at("finalSeed").get_to(rando.finalSeed);
-    const json& options = j.at("randoSaveOptions");
-    for (size_t i = 0; i < ARRAY_COUNT(rando.randoSaveOptions); i++) {
-        rando.randoSaveOptions[i] = i < options.size() ? options[i].get<u32>() : 0;
-    }
-    j.at("randoStartingItems").get_to(rando.randoStartingItems);
-    for (size_t i = 0; i < ARRAY_COUNT(rando.foundDungeonKeys); i++) {
-        rando.foundDungeonKeys[i] = i < j.at("foundDungeonKeys").size() ? j.at("foundDungeonKeys")[i].get<s8>() : -1;
-    }
-    j.at("foundTriforcePieces").get_to(rando.foundTriforcePieces);
-    j.at("sariaHintsAvailable").get_to(rando.sariaHintsAvailable);
-    j.at("sariaPriorityItems").get_to(rando.sariaPriorityItems);
+    ReadSavedArray(FindSaved(j, "randoSaveOptions"), rando.randoSaveOptions);
+    ReadSavedArray(FindSaved(j, "randoStartingItems"), rando.randoStartingItems);
+    ReadSavedArray(FindSaved(j, "foundDungeonKeys"), rando.foundDungeonKeys, kKeysNeverCounted);
+    rando.foundTriforcePieces = j.value("foundTriforcePieces", u16{ 0 });
+    rando.sariaHintsAvailable = j.value("sariaHintsAvailable", u8{ 0 });
+    ReadSavedArray(FindSaved(j, "sariaPriorityItems"), rando.sariaPriorityItems);
 }
 
 inline void to_json(json& j, const Vec3f& vec) {
@@ -144,6 +152,11 @@ inline void to_json(json& j, const ShipSaveInfo& shipSaveInfo) {
     }
 }
 
+// Fleet updates its games on every release and checks a hosted save against its own seed, so a rebuild keeps the save.
+inline bool ShouldRejectRandoSaveFrom(const char* commitHash) {
+    return !FleetGame_IsHosted() && strcmp(commitHash, gGitCommitHash) != 0;
+}
+
 inline void from_json(const json& j, ShipSaveInfo& shipSaveInfo) {
     j.at("dpadEquips").get_to(shipSaveInfo.dpadEquips);
     j.at("pauseSaveEntrance").get_to(shipSaveInfo.pauseSaveEntrance);
@@ -154,14 +167,14 @@ inline void from_json(const json& j, ShipSaveInfo& shipSaveInfo) {
     j.at("respawn").get_to(shipSaveInfo.respawn);
     j.at("commitHash").get_to(shipSaveInfo.commitHash);
 
-    if (shipSaveInfo.saveType == SAVETYPE_RANDO) {
-        if (strcmp(shipSaveInfo.commitHash, gGitCommitHash) != 0) {
-            SPDLOG_ERROR("Randomizer saves cannot be loaded from a different version.");
-            throw new std::runtime_error("Randomizer saves cannot be loaded from a different version.");
-        }
-
-        j.at("rando").get_to(shipSaveInfo.rando);
+    if (shipSaveInfo.saveType != SAVETYPE_RANDO) {
+        return;
     }
+    if (ShouldRejectRandoSaveFrom(shipSaveInfo.commitHash)) {
+        SPDLOG_ERROR("Randomizer saves cannot be loaded from a different version.");
+        throw std::runtime_error("Randomizer saves cannot be loaded from a different version.");
+    }
+    j.at("rando").get_to(shipSaveInfo.rando);
 }
 
 inline void to_json(json& j, const ItemEquips& itemEquips) {

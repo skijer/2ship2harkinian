@@ -1,6 +1,17 @@
 #ifndef SAVE_SECTIONS_H
 #define SAVE_SECTIONS_H
 
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+// Every save section follows the save variant that was read last, as on a load.
+void SaveSections_RereadLast(int16_t fileNum);
+#ifdef __cplusplus
+}
+#endif
+
 #ifdef __cplusplus
 
 #include <functional>

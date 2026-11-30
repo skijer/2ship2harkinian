@@ -139,6 +139,11 @@ class RandoSeedGenerationScope {
 // Inside a RandoSeedGenerationScope the world's conditions are wrapped in place, so any change to Regions goes
 // through here: the world is unwrapped around the edit and wrapped again after it.
 void RandoLogic_EditWorld(void (*edit)());
+// While held, the wrapped world outlives each scope, so repeated queries on one seed index and wrap it only once.
+void RandoLogic_HoldWorld();
+void RandoLogic_ReleaseWorld();
+// Prepares a held world again at the next scope, after Regions changed outside RandoLogic_EditWorld.
+void RandoLogic_InvalidateWorld();
 #endif
 
 #define LOGIC_MOD_GRANTS(name)                                                          \

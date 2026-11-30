@@ -672,18 +672,24 @@ uint8_t& DungeonRegistry_LogicEvent(int32_t event) {
     }
     return eventStates[event];
 }
-void DungeonRegistry_BeginSeed() {
+void DungeonRegistry_RestoreRegions() {
     for (const auto& [id, region] : registeredRegions) {
         Rando::Logic::Regions[id] = region;
     }
     for (const auto& dungeon : dungeons) {
         Rando::Logic::Regions[(RandoRegionId)dungeon.outside].exits[(s32)dungeon.entrance] = dungeon.entranceRule;
     }
+}
+void DungeonRegistry_ResetSeedState() {
     checkSaves.clear();
     eventStates.clear();
     for (auto& dungeon : dungeons) {
         dungeon.logicKeys = dungeon.logicEquipment = dungeon.keys = dungeon.receivedKeys = dungeon.equipment = 0;
     }
+}
+void DungeonRegistry_BeginSeed() {
+    RandoLogic_EditWorld(DungeonRegistry_RestoreRegions);
+    DungeonRegistry_ResetSeedState();
 }
 void DungeonRegistry_EndSeed() {
     eventStates.clear();
@@ -828,6 +834,7 @@ extern "C" int32_t RandoChecks_Register(const S2HRandoCheckDefinition* definitio
     };
     Rando::StaticData::CheckNames[(RandoCheckId)id] = label;
     Rando::Logic::Regions[region].checks[(RandoCheckId)id] = { predicate, logic };
+    RandoLogic_InvalidateWorld();
     if (registeredRegions.contains(region)) {
         registeredRegions[region].checks[(RandoCheckId)id] = { predicate, logic };
     }

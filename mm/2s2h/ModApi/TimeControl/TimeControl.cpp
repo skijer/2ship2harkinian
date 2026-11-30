@@ -76,8 +76,9 @@ void PickWinningClaim() {
 }
 
 // A stopped actor never runs its update, so it never re-registers its hurtboxes: the host keeps them registered.
+// Tracked only while a claim slows the world: idle tracking filled the cap with stale colliders before any claim.
 void TrackHurtbox(Collider* collider) {
-    if (collider == nullptr || IsStopped() || IsExempt(collider->actor)) {
+    if (!sWinningClaim || collider == nullptr || IsStopped() || IsExempt(collider->actor)) {
         return;
     }
     for (auto& tracked : sHurtboxes) {
@@ -89,6 +90,10 @@ void TrackHurtbox(Collider* collider) {
     if (sHurtboxes.size() < MaxTrackedHurtboxes) {
         sHurtboxes.push_back({ collider->actor, collider });
     }
+}
+
+void ForgetDestroyedActorHurtboxes(Actor* actor) {
+    std::erase_if(sHurtboxes, [actor](const TrackedHurtbox& tracked) { return tracked.actor == actor; });
 }
 
 bool ReregisterHurtboxesWasHit(PlayState* play, Actor* actor) {
@@ -206,6 +211,7 @@ void TimeControl_Init() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnActorUpdate>(StutterSlowedActor);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnActorResolveMotionScale>(StopStoppedActorMotion);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnCollisionRegisterAC>(TrackHurtbox);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnActorDestroy>(ForgetDestroyedActorHurtboxes);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnCollisionResolveDamage>(LetHitActorReadDamage);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>(DropClaimsOnSceneChange);
 }
@@ -226,6 +232,9 @@ void TimeControl_Release(const char* owner) {
     }
     PickWinningClaim();
     ApplyWorldSpeed();
+    if (!sWinningClaim) {
+        sHurtboxes.clear();
+    }
 }
 
 float TimeControl_GetWorldSpeed(void) {

@@ -11,6 +11,8 @@
 void DungeonRegistry_Init();
 void DungeonRegistry_Load();
 void DungeonRegistry_BeginSeed();
+void DungeonRegistry_RestoreRegions();
+void DungeonRegistry_ResetSeedState();
 void DungeonRegistry_EndSeed();
 void DungeonRegistry_AssignEntrances(uint32_t seed);
 int32_t DungeonRegistry_FindScene(int32_t scene);

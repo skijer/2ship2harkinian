@@ -263,8 +263,8 @@ void FleetCrossDungeonSearch::Roots(
 }
 
 void FleetCrossDungeonSearch::Remember(
-    const std::set<RandoRegionId>& reachable,
-    const std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState>& timeStates) const {
-    sLastReachable = reachable;
-    sLastTimeStates = timeStates;
+    std::set<RandoRegionId>&& reachable,
+    std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState>&& timeStates) const {
+    sLastReachable = std::move(reachable);
+    sLastTimeStates = std::move(timeStates);
 }

@@ -155,7 +155,7 @@ void RandoInfCustom_Init() {
 }
 
 void RandoInfCustom_BeginLogicSimulation() {
-    DungeonRegistry_BeginSeed();
+    DungeonRegistry_ResetSeedState();
     sBanks[S2H_RANDO_INF_LOGIC] = sBanks[S2H_RANDO_INF_SAVE];
     sActiveBank = S2H_RANDO_INF_LOGIC;
 }

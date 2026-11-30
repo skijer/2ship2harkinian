@@ -20,6 +20,8 @@ void SaveManager_QueueFleetSave(const std::filesystem::path& fileName, FleetSave
 void SaveManager_WaitForFleetSaves();
 std::string SaveManager_TakeFleetSaveError();
 void SaveManager_StopFleetSaves();
+// True once after a hosted save failed to load; hosted, such a file is never renamed or replaced.
+bool SaveManager_TakeUnreadableHostedSave();
 void SaveManager_PersistSariaHintsAvailable();
 #else
 void SaveManager_SysFlashrom_WriteData(u8* addr, u32 pageNum, u32 pageCount);

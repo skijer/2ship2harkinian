@@ -744,6 +744,11 @@ void FleetRuntime_EndSession() {
     sExchanged = {};
 }
 
+// The save went back to an older state: what was applied to the newer one has to be applied again.
+extern "C" void FleetRuntime_ForgetExchanges(void) {
+    sExchanged = {};
+}
+
 bool FleetRuntime_HasSession() {
     FleetRuntime_Initialize();
     return sSession.is_object();
@@ -828,6 +833,8 @@ void FleetRuntime_CatchUpParked() {
     if (SynchronizeBottles()) {
         FleetRuntime_Save();
     }
+    // The host commits both games' folders right after this: the parked save must have landed in full.
+    SaveManager_WaitForFleetSaves();
 }
 
 void FleetRuntime_FrameEnd() {

@@ -13,6 +13,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "2s2h/CustomItem/CustomItem.h"
+#include "2s2h/Enhancements/Saving/SavingEnhancements.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ModApi/CustomItemRegistry/CustomItemRegistry.h"
 #include "2s2h/ModApi/RandoItems/RandoItems.h"
@@ -67,6 +68,8 @@ Showcase sShowcase;
 bool sIsButtonCheckQueued = false;
 nlohmann::json sButtonCheck;
 std::string sTravelResult = "idle";
+std::optional<std::string> sSave;
+std::string sSaveResult = "idle";
 std::optional<int> sRainCount;
 std::vector<Actor*> sRainDrops;
 std::set<RandoCheckId> sRained;
@@ -674,6 +677,7 @@ nlohmann::json Status() {
                               { "scene", isPlaying ? static_cast<int>(gPlayState->sceneId) : -1 },
                               { "transitioning", isPlaying && IsTransitioning(gPlayState) },
                               { "travel", sTravel ? "queued" : sTravelResult },
+                              { "save", sSave ? "queued" : sSaveResult },
                               { "rained", sRained.size() },
                               { "collected", CountCollected() },
                               { "showcase",
@@ -701,6 +705,56 @@ nlohmann::json Status() {
         status["pause"] = gPlayState->pauseCtx.state;
     }
     return status;
+}
+
+// The owl save the pause menu and autosave make.
+bool SaveAtOwl(PlayState* play) {
+    if (!SavingEnhancements_CanSave()) {
+        return false;
+    }
+    const bool wasOwlSave = gSaveContext.save.isOwlSave;
+    const int32_t file = gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER;
+    gSaveContext.save.isOwlSave = true;
+    SavingEnhancements_PersistSaveEntranceInfo();
+    Play_SaveCycleSceneFlags(play);
+    gSaveContext.save.saveInfo.playerData.savedSceneId = play->sceneId;
+    func_8014546C(&play->sramCtx);
+    Sram_SetFlashPagesOwlSave(&play->sramCtx, gFlashOwlSaveStartPages[file], gFlashOwlSaveNumPages[file]);
+    Sram_StartWriteToFlashOwlSave(&play->sramCtx);
+    gSaveContext.save.isOwlSave = wasOwlSave;
+    SavingEnhancements_ClearSaveEntranceInfo();
+    return true;
+}
+
+// The save the Song of Time makes before its cutscene: Link stays where he is, on the clock he had.
+void SaveEndOfCycle(PlayState* play) {
+    const int32_t cutsceneIndex = gSaveContext.save.cutsceneIndex;
+    const int32_t day = gSaveContext.save.day;
+    const uint16_t time = CURRENT_TIME;
+    const int32_t file = gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER;
+    Sram_SaveEndOfCycle(play);
+    gSaveContext.timerStates[TIMER_ID_MOON_CRASH] = TIMER_STATE_OFF;
+    func_8014546C(&play->sramCtx);
+    gSaveContext.save.day = day;
+    gSaveContext.save.time = time;
+    gSaveContext.save.cutsceneIndex = cutsceneIndex;
+    Sram_SetFlashPagesDefault(&play->sramCtx, gFlashSaveStartPages[file], gFlashSpecialSaveNumPages[file]);
+    Sram_StartWriteToFlashDefault(&play->sramCtx);
+}
+
+bool RunSave(PlayState* play, const std::string& mode) {
+    if (mode == "owl") {
+        return SaveAtOwl(play);
+    }
+    if (mode == "cycle") {
+        SaveEndOfCycle(play);
+        return true;
+    }
+    if (mode == "moonCrash") {
+        Sram_ResetSaveFromMoonCrash(&play->sramCtx);
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -742,6 +796,9 @@ std::optional<std::string> FleetFieldTest_Request(const std::string& request, co
     if (request == "TestTravel") {
         sTravel = Travel{ input.value("mode", ""), input.value("entrance", -1), input.value("passage", "") };
         sTravelResult = "queued";
+    } else if (request == "TestSave") {
+        sSave = input.value("mode", "owl");
+        sSaveResult = "queued";
     } else if (request == "TestItemRain") {
         sRainCount = input.value("count", 24);
     } else if (request == "TestNudge") {
@@ -785,6 +842,10 @@ void FleetFieldTest_FrameEnd() {
     if (sTravel) {
         sTravelResult = RunTravel(play, *sTravel) ? "started" : "unknown mode " + sTravel->mode;
         sTravel.reset();
+    }
+    if (sSave && play->sramCtx.status == 0) {
+        sSaveResult = RunSave(play, *sSave) ? "done " + *sSave : "refused " + *sSave;
+        sSave.reset();
     }
     if (sRainCount) {
         RainItems(play, *sRainCount);

@@ -63,6 +63,17 @@ if(NOT TARGET s2h_mod_sdk)
         target_compile_definitions(s2h_mod_sdk INTERFACE LUS_SHARED_LIBRARY)
     elseif(APPLE)
         target_link_options(s2h_mod_sdk INTERFACE "LINKER:-undefined,dynamic_lookup")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Fleet loads each game privately, so a mod reaches the game's symbols only by depending on its module.
+        # This empty stand-in only lends the module's name; the game already loaded answers for it.
+        set(gameModuleStub "${CMAKE_BINARY_DIR}/game_module_stub.c")
+        if(NOT EXISTS "${gameModuleStub}")
+            file(WRITE "${gameModuleStub}" "int gGameModuleStub;\n")
+        endif()
+        add_library(s2h_mod_sdk_game_module SHARED "${gameModuleStub}")
+        set_target_properties(s2h_mod_sdk_game_module PROPERTIES OUTPUT_NAME 2ship)
+        target_link_options(s2h_mod_sdk INTERFACE "LINKER:--no-as-needed")
+        target_link_libraries(s2h_mod_sdk INTERFACE s2h_mod_sdk_game_module)
     endif()
 
     file(GLOB helperDirectories LIST_DIRECTORIES true "${S2H_MOD_SDK_DIRECTORY}/include/*")
@@ -91,7 +102,8 @@ function(s2h_add_mod name)
     set(package "${CMAKE_BINARY_DIR}/packages/$<CONFIG>/${name}.o2r")
     add_library(${name} MODULE ${MOD_SOURCES})
     target_link_libraries(${name} PRIVATE s2h_mod_sdk ${MOD_LIBRARIES})
-    set_target_properties(${name} PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+    set_target_properties(${name} PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden
+                          SKIP_BUILD_RPATH ON)
     add_custom_command(TARGET ${name} POST_BUILD
         COMMAND Python3::Interpreter "${S2H_MOD_SDK_DIRECTORY}/tools/pack_mod.py"
             --mod-directory "${MOD_DIRECTORY}"

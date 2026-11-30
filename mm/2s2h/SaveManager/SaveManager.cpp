@@ -196,6 +196,25 @@ void WriteFleetSave(const FleetSaveJob& job) {
     ReplaceFile(temporary, job.path);
 }
 
+// Fleet's file select lists its own slots: the native menu rewrites or erases a file it could not read, and
+// Fleet's committed snapshot is the copy to restore from, never a repair made from a failed read.
+bool IsFleetSlotAtFileSelect(const std::filesystem::path& fileName) {
+    for (int slot = 0; slot < 3; slot++) {
+        if (!FleetGame_HasSaveSlot(slot)) {
+            continue;
+        }
+        for (const bool isBackup : { false, true }) {
+            const char* file = FleetGame_GetSaveFilePath(slot, isBackup);
+            if (file != nullptr && fileName == std::filesystem::path(file)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool sHasUnreadableHostedSave = false;
+
 void RunFleetSaveWriter() {
     FleetSaveWriter& writer = Writer();
     std::unique_lock lock(writer.mutex);
@@ -267,21 +286,36 @@ void SaveManager_StopFleetSaves() {
 
 void SaveManager_WriteSaveFile(const std::filesystem::path& fileName, nlohmann::json j) {
     SaveManager_WaitForFleetSaves();
+    if (IsFleetSlotAtFileSelect(fileName)) {
+        return;
+    }
     const std::filesystem::path filePath = SavesFolderPath() / fileName;
 
     if (!std::filesystem::exists(SavesFolderPath())) {
         std::filesystem::create_directory(SavesFolderPath());
     }
 
+    // Written beside the save and renamed over it: closing the game mid-write leaves the previous save whole.
     try {
-        std::ofstream o(filePath);
-        o << std::setw(4) << j << std::endl;
-        o.close();
-    } catch (...) { SPDLOG_ERROR("Failed to write save file"); }
+        const std::filesystem::path temporary = filePath.string() + ".tmp";
+        {
+            std::ofstream o(temporary, std::ios::binary | std::ios::trunc);
+            o.exceptions(std::ios::badbit | std::ios::failbit);
+            // Compact: indented, a rando save with its owl copy grew past 2 MB, and Fleet keeps several per slot.
+            o << j.dump() << std::endl;
+        }
+        ReplaceFile(temporary, filePath);
+    } catch (...) {
+        SPDLOG_ERROR("Failed to write save file");
+        Notification::Emit({ .message = "Failed to write the save file" });
+    }
 }
 
 void SaveManager_DeleteSaveFile(const std::filesystem::path& fileName) {
     SaveManager_WaitForFleetSaves();
+    if (IsFleetSlotAtFileSelect(fileName)) {
+        return;
+    }
     const std::filesystem::path filePath = SavesFolderPath() / fileName;
 
     try {
@@ -324,8 +358,18 @@ void SaveManager_PersistSariaHintsAvailable() {
     SaveManager_WriteSaveFile(fileName, j);
 }
 
+bool SaveManager_TakeUnreadableHostedSave() {
+    return std::exchange(sHasUnreadableHostedSave, false);
+}
+
 void SaveManager_MoveInvalidSaveFile(const std::filesystem::path& fileName, const std::string& message) {
     SaveManager_WaitForFleetSaves();
+    // Fleet restores a slot from its committed snapshot: renamed, the save would look missing and start over.
+    if (FleetGame_IsHosted()) {
+        sHasUnreadableHostedSave = true;
+        SPDLOG_ERROR("[Fleet] {} could not be read and was left in place", fileName.string());
+        return;
+    }
     const std::filesystem::path filePath = SavesFolderPath() / fileName;
     const std::filesystem::path backupFilePath =
         SavesFolderPath() / (fileName.stem().string() + "_invalid_" + std::to_string(std::time(nullptr)) + ".json");

@@ -14,6 +14,7 @@
 
 #include "2s2h/ModApi/CustomItemRegistry/CustomItemRegistry.h"
 #include "2s2h/ModApi/Forms/FormRegistry.h"
+#include "2s2h/ModApi/ModDungeons/DungeonRegistry.h"
 #include "2s2h/ModApi/RandoInfCustom/RandoInfCustom.h"
 #include "2s2h/ModApi/RandoItems/RandoItems.h"
 #include "2s2h/ModApi/RandoOptions/RandoOptions.h"
@@ -94,6 +95,12 @@ std::vector<std::vector<Rule*>> sLocationRules;
 std::vector<std::vector<Rule*>> sEventRules;
 std::unordered_map<uint64_t, std::vector<Rule*>> sEntranceRules;
 std::vector<WrappedCondition> sWrappedConditions;
+std::unordered_map<uint16_t, std::vector<std::vector<Grant>*>> sNativeItemGrants;
+bool sIsNativeItemIndexStale = true;
+bool sIsWorldWrapped = false;
+bool sIsWorldHeld = false;
+bool sIsWorldStale = false;
+int32_t sOpenScopes = 0;
 
 uint64_t EntranceKey(int32_t fromRegion, int32_t toRegion) {
     return (static_cast<uint64_t>(static_cast<uint32_t>(fromRegion)) << 32) | static_cast<uint32_t>(toRegion);
@@ -321,17 +328,52 @@ void IndexWorld() {
     }
 }
 
+// Outside every scope a held world must behave as the unwrapped one, so the wrapper passes straight through.
 void WrapCondition(Condition& condition, const WorldEntry& entry, std::function<bool(bool)> resolve) {
     sWrappedConditions.push_back({ &condition, condition });
     const Condition original = condition;
     condition = [original, entry, resolve]() {
+        if (sOpenScopes == 0) {
+            return original();
+        }
         EntryScope scope(entry);
         return resolve(original());
     };
 }
+
+bool HasRules(const std::vector<std::vector<Rule*>>& buckets, int32_t id) {
+    return id >= 0 && id < static_cast<int32_t>(buckets.size()) && !buckets[id].empty();
+}
+
+bool HasEntranceRules(RandoRegionId from, RandoRegionId to) {
+    return sEntranceRules.contains(EntranceKey(from, to));
+}
+
+bool IsGrantScoped(const Grant& grant) {
+    return !grant.include.empty() || !grant.exclude.empty();
+}
+
+bool HasScopedGrants() {
+    for (const auto* keyedGrants : { &sItemGrants, &sEnemyGrants }) {
+        for (const auto& [_, grants] : *keyedGrants) {
+            if (std::any_of(grants.begin(), grants.end(), IsGrantScoped)) {
+                return true;
+            }
+        }
+    }
+    return std::any_of(sCapabilityGrants.begin(), sCapabilityGrants.end(), [](const std::vector<Grant>& grants) {
+        return std::any_of(grants.begin(), grants.end(), IsGrantScoped);
+    });
+}
+
+// A condition no rule selects resolves to its own result, and only a scoped grant reads the entry it would push.
 void WrapWorld() {
+    const bool wrapsEveryCondition = HasScopedGrants();
     for (auto& [regionId, region] : Rando::Logic::Regions) {
         for (auto& [check, logic] : region.checks) {
+            if (!wrapsEveryCondition && !HasRules(sLocationRules, check)) {
+                continue;
+            }
             WorldEntry entry{ S2H_LOGIC_TARGET_LOCATIONS, check,        regionId, region.sceneId, -1,
                               GetCheckType(check),        &logic.second };
             WrapCondition(logic.first, entry,
@@ -339,17 +381,23 @@ void WrapWorld() {
         }
         for (auto& event : region.events) {
             const auto id = event.first;
+            if (!wrapsEveryCondition && !HasRules(sEventRules, id)) {
+                continue;
+            }
             WorldEntry entry{ S2H_LOGIC_TARGET_EVENTS, id, regionId, region.sceneId, -1, -1, &kNoCondition };
             WrapCondition(event.second, entry, [id](bool result) { return RandoLogic_ResolveEvent(id, result); });
         }
         for (auto& [to, logic] : region.connections) {
+            if (!wrapsEveryCondition && !HasEntranceRules(regionId, to)) {
+                continue;
+            }
             WorldEntry entry{ S2H_LOGIC_TARGET_ENTRANCES, -1, regionId, region.sceneId, to, -1, &logic.second };
             WrapCondition(logic.first, entry,
                           [regionId, to](bool result) { return RandoLogic_ResolveEntrance(regionId, to, result); });
         }
         for (auto& [exit, regionExit] : region.exits) {
             const auto to = Rando::Logic::GetRegionIdFromEntrance(exit);
-            if (to == RR_MAX) {
+            if (to == RR_MAX || (!wrapsEveryCondition && !HasEntranceRules(regionId, to))) {
                 continue;
             }
             WorldEntry entry{ S2H_LOGIC_TARGET_ENTRANCES, -1, regionId, region.sceneId, to, -1,
@@ -358,6 +406,7 @@ void WrapWorld() {
                           [regionId, to](bool result) { return RandoLogic_ResolveEntrance(regionId, to, result); });
         }
     }
+    sIsWorldWrapped = true;
 }
 
 void UnwrapWorld() {
@@ -368,6 +417,35 @@ void UnwrapWorld() {
     sLocationRules.clear();
     sEventRules.clear();
     sEntranceRules.clear();
+    sIsWorldWrapped = false;
+}
+
+void PrepareWorld() {
+    DungeonRegistry_RestoreRegions();
+    IndexWorld();
+    WrapWorld();
+    sIsWorldStale = false;
+}
+
+void PrepareHeldWorld() {
+    if (sIsWorldWrapped && !sIsWorldStale) {
+        return;
+    }
+    if (sIsWorldWrapped) {
+        UnwrapWorld();
+    }
+    PrepareWorld();
+}
+
+void IndexNativeItemGrants() {
+    sNativeItemGrants.clear();
+    for (auto& [id, grants] : sItemGrants) {
+        const auto found = Rando::StaticData::Items.find(static_cast<RandoItemId>(id));
+        if (found != Rando::StaticData::Items.end()) {
+            sNativeItemGrants[found->second.itemId].push_back(&grants);
+        }
+    }
+    sIsNativeItemIndexStale = false;
 }
 
 bool HoldsCondition(Rule& rule) {
@@ -564,6 +642,7 @@ bool RandoLogic_GrantCapability(const char* owner, const char* capability, S2HLo
     }
     sCapabilityGrants[index].push_back({ owner, condition, userData });
     gRandoLogicHasCapabilityGrants = true;
+    sIsWorldStale = true;
     return true;
 }
 
@@ -589,6 +668,7 @@ bool RandoLogic_Grant(const S2HLogicGrant* definition) {
             }
             sCapabilityGrants[index].push_back(ReadGrant(*definition));
             gRandoLogicHasCapabilityGrants = true;
+            sIsWorldStale = true;
             return true;
         }
         case S2H_LOGIC_GRANT_ITEM:
@@ -596,12 +676,15 @@ bool RandoLogic_Grant(const S2HLogicGrant* definition) {
                 return false;
             }
             sItemGrants[definition->value].push_back(ReadGrant(*definition));
+            sIsNativeItemIndexStale = true;
+            sIsWorldStale = true;
             return true;
         case S2H_LOGIC_GRANT_ENEMY_KILL:
             if (definition->value < 0 || definition->value > INT16_MAX) {
                 return false;
             }
             sEnemyGrants[definition->value].push_back(ReadGrant(*definition));
+            sIsWorldStale = true;
             return true;
         default:
             return false;
@@ -614,13 +697,18 @@ bool RandoLogic_IsEnemyGranted(int32_t enemy) {
     return AnyMappedGrantHolds(sEnemyGrants, enemy);
 }
 bool RandoLogic_IsNativeItemGranted(uint16_t item) {
-    for (auto& [id, grants] : sItemGrants) {
-        const auto found = Rando::StaticData::Items.find(static_cast<RandoItemId>(id));
-        if (found != Rando::StaticData::Items.end() && found->second.itemId == item && AnyGrantHolds(grants)) {
-            return true;
-        }
+    if (sItemGrants.empty()) {
+        return false;
     }
-    return false;
+    if (sIsNativeItemIndexStale) {
+        IndexNativeItemGrants();
+    }
+    const auto found = sNativeItemGrants.find(item);
+    if (found == sNativeItemGrants.end()) {
+        return false;
+    }
+    return std::any_of(found->second.begin(), found->second.end(),
+                       [](std::vector<Grant>* grants) { return AnyGrantHolds(*grants); });
 }
 
 bool RandoLogic_RegisterRule(const S2HLogicRule* definition) {
@@ -651,6 +739,7 @@ bool RandoLogic_RegisterRule(const S2HLogicRule* definition) {
     } else {
         sRules.push_back(rule);
     }
+    sIsWorldStale = true;
     return true;
 }
 
@@ -670,6 +759,8 @@ void RandoLogic_RemoveOwner(const char* name) {
             std::remove_if(grants.begin(), grants.end(), [&owner](const Grant& grant) { return grant.owner == owner; }),
             grants.end());
     }
+    sIsNativeItemIndexStale = true;
+    sIsWorldStale = true;
 }
 
 bool RandoLogic_IsCapabilityGranted(RandoLogicCapability capability) {
@@ -771,25 +862,51 @@ RandoSeedGenerationScope::RandoSeedGenerationScope() {
     RandoInfCustom_BeginLogicSimulation();
     RandoItems_SeedLogicBank();
     RandoOptions_BeginSeedGeneration();
-    IndexWorld();
-    WrapWorld();
+    sIsNativeItemIndexStale = true;
+    if (sIsWorldHeld) {
+        PrepareHeldWorld();
+    } else {
+        PrepareWorld();
+    }
+    sOpenScopes++;
 }
 
 RandoSeedGenerationScope::~RandoSeedGenerationScope() {
-    UnwrapWorld();
+    sOpenScopes--;
+    if (!sIsWorldHeld) {
+        UnwrapWorld();
+    }
     RandoOptions_EndSeedGeneration();
     RandoInfCustom_EndLogicSimulation();
     ProgressiveItems_ResetLogic();
 }
 
+void RandoLogic_HoldWorld() {
+    sIsWorldHeld = true;
+}
+
+void RandoLogic_ReleaseWorld() {
+    sIsWorldHeld = false;
+    if (sIsWorldWrapped && sOpenScopes == 0) {
+        UnwrapWorld();
+    }
+}
+
+void RandoLogic_InvalidateWorld() {
+    sIsWorldStale = true;
+}
+
+// Each scope restores the registered regions, so an edit lasts until the next scope: a held world is prepared again
+// there, and an edit outside every scope leaves it unwrapped as it would be without the hold.
 void RandoLogic_EditWorld(void (*edit)()) {
-    const bool isWorldWrapped = !sWrappedConditions.empty();
+    const bool isWorldWrapped = sIsWorldWrapped;
     if (isWorldWrapped) {
         UnwrapWorld();
     }
     edit();
-    if (isWorldWrapped) {
+    if (isWorldWrapped && sOpenScopes > 0) {
         IndexWorld();
         WrapWorld();
     }
+    sIsWorldStale = true;
 }

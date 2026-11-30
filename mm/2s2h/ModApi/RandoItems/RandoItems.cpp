@@ -1,5 +1,6 @@
 #include "2s2h/ModApi/RandoItems/RandoItems.h"
 
+#include <algorithm>
 #include <deque>
 #include <string>
 #include <unordered_map>
@@ -38,6 +39,8 @@ struct ModItem {
 std::deque<ModItem> sItems;
 std::unordered_map<std::string, size_t> sKeysToIndex;
 std::unordered_map<int32_t, size_t> sRandoItemsToIndex;
+std::vector<std::vector<uint16_t>> sPickupVariantFlags;
+bool sArePickupVariantsStale = true;
 
 uint32_t HashKey(const std::string& key) {
     uint32_t hash = 2166136261u;
@@ -62,6 +65,27 @@ int32_t ClaimRandoItem(const std::string& key) {
 const ModItem* Find(int32_t randoItem) {
     const auto found = sRandoItemsToIndex.find(randoItem);
     return found != sRandoItemsToIndex.end() ? &sItems[found->second] : nullptr;
+}
+
+void IndexPickupVariants() {
+    sPickupVariantFlags.assign(sItems.size(), {});
+    for (const ModItem& candidate : sItems) {
+        const auto* pickup = CustomItemRegistry_GetPickupVariant(candidate.key.c_str());
+        const auto owner = pickup != nullptr && pickup->itemKey != nullptr ? sKeysToIndex.find(pickup->itemKey)
+                                                                            : sKeysToIndex.end();
+        if (owner != sKeysToIndex.end()) {
+            sPickupVariantFlags[owner->second].push_back(candidate.flag);
+        }
+    }
+    sArePickupVariantsStale = false;
+}
+
+bool IsAnyPickupVariantOwned(size_t index, S2HRandoInfBank bank) {
+    if (sArePickupVariantsStale) {
+        IndexPickupVariants();
+    }
+    const std::vector<uint16_t>& flags = sPickupVariantFlags[index];
+    return std::any_of(flags.begin(), flags.end(), [bank](uint16_t flag) { return RandoInfCustom_Get(bank, flag); });
 }
 
 const S2HCustomItemRandomizer* GetRandomizerBlock(const ModItem& item) {
@@ -179,6 +203,7 @@ int32_t RandoItems_Register(const char* key) {
     sKeysToIndex[name] = sItems.size();
     sRandoItemsToIndex[randoItem] = sItems.size();
     sItems.push_back({ name, randoItem, flag });
+    sArePickupVariantsStale = true;
     if (GetRandomizerBlock(sItems.back()) != nullptr) {
         BuildRow(sItems.back());
     }
@@ -218,23 +243,15 @@ int32_t RandoItems_GetAt(uint32_t index) {
 }
 
 bool RandoItems_IsOwned(int32_t randoItem, S2HRandoInfBank bank) {
-    const ModItem* item = Find(randoItem);
-    if (item == nullptr) {
+    const auto found = sRandoItemsToIndex.find(randoItem);
+    if (found == sRandoItemsToIndex.end()) {
         return false;
     }
+    const ModItem& item = sItems[found->second];
     if (bank == S2H_RANDO_INF_SAVE) {
-        return CustomItemRegistry_IsOwned(item->key.c_str());
+        return CustomItemRegistry_IsOwned(item.key.c_str());
     }
-    if (RandoInfCustom_Get(bank, item->flag)) {
-        return true;
-    }
-    for (const auto& candidate : sItems) {
-        const auto* pickup = CustomItemRegistry_GetPickupVariant(candidate.key.c_str());
-        if (pickup != nullptr && item->key == pickup->itemKey && RandoInfCustom_Get(bank, candidate.flag)) {
-            return true;
-        }
-    }
-    return false;
+    return RandoInfCustom_Get(bank, item.flag) || IsAnyPickupVariantOwned(found->second, bank);
 }
 
 void RandoItems_SetOwned(int32_t randoItem, S2HRandoInfBank bank, bool state) {
@@ -304,6 +321,7 @@ void RandoItems_Remove(RandoItemId randoItemId) {
 }
 
 void RandoItems_SeedLogicBank() {
+    sArePickupVariantsStale = true;
     for (const ModItem& item : sItems) {
         RandoInfCustom_Set(S2H_RANDO_INF_LOGIC, item.flag, CustomItemRegistry_IsOwned(item.key.c_str()));
     }

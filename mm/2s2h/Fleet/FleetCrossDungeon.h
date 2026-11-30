@@ -25,8 +25,8 @@ class FleetCrossDungeonSearch {
 
     void Roots(std::set<RandoRegionId>& reachable,
                std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState>& timeStates) const;
-    void Remember(const std::set<RandoRegionId>& reachable,
-                  const std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState>& timeStates) const;
+    void Remember(std::set<RandoRegionId>&& reachable,
+                  std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState>&& timeStates) const;
 
   private:
     bool mPreviousSearching;
