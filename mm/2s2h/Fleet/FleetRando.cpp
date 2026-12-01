@@ -1070,6 +1070,10 @@ char* FleetRando_Request(const char* op, const char* json) {
     return nullptr;
 }
 
+static bool IsSoloSeed(const nlohmann::json& seed) {
+    return seed.value("archipelago", nlohmann::json::object()).value("mode", std::string("combo")) != "combo";
+}
+
 void FleetRando_ApplyCombinedSave(const nlohmann::json& seed) {
     RandoSeedGenerationScope modApiScope;
     struct RestorePlayerSettings {
@@ -1086,7 +1090,7 @@ void FleetRando_ApplyCombinedSave(const nlohmann::json& seed) {
     sComboOptions.hunt = goal.value("type", "bosses") == "triforceHunt";
     sComboOptions.required = goal.value("requiredPieces", 0u);
     const int totalPieces = sComboOptions.hunt ? goal.value("totalPieces", 0) : goal.value("pieces", 0);
-    sComboOptions.pieces = totalPieces / 2;
+    sComboOptions.pieces = IsSoloSeed(seed) ? totalPieces : totalPieces / 2;
     sComboOptions.totalPieces = totalPieces;
     Rando::MiscBehavior::PersistSeedOptions(sSeed);
     ApplyComboOptions();
