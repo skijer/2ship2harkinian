@@ -147,6 +147,8 @@ void BootIntoPlay(const Arrival& arrival) {
     FleetRuntime_Initialize();
     // A title demo cutscene (0xFFF0+) left queued would block pausing; the load below queues its own.
     gSaveContext.nextCutsceneIndex = 0xFFEF;
+    // Set by the console logo, which a session booted straight into Play skips: without it no save loads or writes.
+    gSaveContext.flashSaveAvailable = true;
     gSaveContext.fileNum = arrival.slot;
     if (SaveManager_SlotExists(arrival.slot)) {
         OpenSave();

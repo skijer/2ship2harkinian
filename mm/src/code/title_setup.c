@@ -52,10 +52,10 @@ void Setup_InitRegs(void) {
 void Setup_InitImpl(SetupState* this) {
     // Fleet boots straight into Play: the title card fade and HUD layout still need these registers.
     Setup_InitRegs();
+    SysFlashrom_InitFlash();
     if (FleetPortal_LoadPending()) {
         return;
     }
-    SysFlashrom_InitFlash();
     SaveContext_Init();
     Sram_LoadGlobalOptions();
 
