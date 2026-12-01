@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--packages', type=Path, required=True)
     parser.add_argument('--game', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--not-installed', nargs='*', default=[], help='mods the build keeps out of the game')
     args = parser.parse_args()
     host_path = args.game / HOST_MODULE
     host = lief.PE.parse(str(host_path))
@@ -30,6 +31,8 @@ def main():
     results = []
     for manifest_path in sorted(args.mods.glob('*/manifest.json')):
         name = manifest_path.parent.name
+        if name in args.not_installed:
+            continue
         package = args.packages / (name + '.o2r')
         installed = args.game / 'mods' / package.name
         problems = []

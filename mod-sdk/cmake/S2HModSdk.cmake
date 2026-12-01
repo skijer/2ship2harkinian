@@ -90,6 +90,8 @@ if(NOT TARGET s2h_mod_sdk)
     set(S2H_MOD_HELPERS "${S2H_MOD_HELPERS}" CACHE INTERNAL "Header-only helper libraries of the SDK")
 endif()
 
+set(S2H_MODS_NOT_INSTALLED "" CACHE STRING "Mods built and packed but never copied into the game")
+
 function(s2h_add_mod name)
     cmake_parse_arguments(MOD "" "DIRECTORY" "SOURCES;LIBRARIES" ${ARGN})
     if(NOT MOD_DIRECTORY OR NOT MOD_SOURCES)
@@ -112,7 +114,7 @@ function(s2h_add_mod name)
             --output "${package}"
         VERBATIM
     )
-    if(S2H_GAME_DIR)
+    if(S2H_GAME_DIR AND NOT name IN_LIST S2H_MODS_NOT_INSTALLED)
         add_custom_command(TARGET ${name} POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${S2H_GAME_DIR}/mods"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${package}" "${S2H_GAME_DIR}/mods/${name}.o2r"
