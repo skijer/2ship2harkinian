@@ -391,6 +391,7 @@ static void ReceiveDroppedItem(Actor* actor, PlayState* play) {
     sMessageItem = definition->key;
     CustomMessage::Entry entry;
     entry.textboxType = 2;
+    entry.isItemText = true;
     if (definition->iconPath != nullptr && ResourceMgr_FileExists(definition->iconPath)) {
         entry.icon = ITEM_OCARINA_OF_TIME;
         entry.iconPath = definition->iconPath;
@@ -474,6 +475,7 @@ void CustomItemRegistry_PrepareAcquisitionMessage(const char* key) {
     sMessageItem = definition->key;
     CustomMessage::Entry entry;
     entry.textboxType = 2;
+    entry.isItemText = true;
     if (definition->iconPath != nullptr && ResourceMgr_FileExists(definition->iconPath)) {
         entry.icon = ITEM_OCARINA_OF_TIME;
         entry.iconPath = definition->iconPath;
@@ -1404,6 +1406,7 @@ bool CustomItemRegistry_ShowGetItemText(PlayState* play, const char* key) {
     }
     sMessageItem = definition->key;
     CustomMessage::Entry entry;
+    entry.isItemText = true;
     if (definition->iconPath != nullptr && ResourceMgr_FileExists(definition->iconPath)) {
         entry.icon = ITEM_OCARINA_OF_TIME;
         entry.iconPath = definition->iconPath;

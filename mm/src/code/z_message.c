@@ -2185,7 +2185,8 @@ void Message_DecodeHeader(PlayState* play) {
         if (((u8)font->msgBuf.schar[msgCtx->msgBufPos + 2]) != 0xFE) {
             msgCtx->unk11F18 = 0;
             if ((msgCtx->currentTextId == CUSTOM_MESSAGE_ID) && CustomMessage_GetActiveIconPath() != NULL) {
-                msgCtx->itemId = ITEM_OCARINA_OF_TIME;
+                // The item id only picks the icon's size: 24x24 for quest icons, 32x32 for the rest.
+                msgCtx->itemId = CustomMessage_IsActiveIconQuestSized() ? ITEM_SKULL_TOKEN : ITEM_OCARINA_OF_TIME;
                 msgCtx->msgBufPos += 2;
             } else if ((msgCtx->currentTextId == 0x176F) || (msgCtx->currentTextId == 0x1770) ||
                        (msgCtx->currentTextId == 0x1771)) {
@@ -3492,6 +3493,9 @@ void func_801514B0(PlayState* play, u16 arg1, u8 arg2) {
     Font* font = &msgCtx->font;
     Player* player = GET_PLAYER(play);
     f32 temp = 1024.0f;
+    bool loadFromMessageTable = true;
+    GameInteractor_ExecuteOnOpenText(&arg1, &loadFromMessageTable);
+
     // BENTODO do this somewhere else
     gSaveContext.options.language = LANGUAGE_ENG;
 
@@ -3525,7 +3529,9 @@ void func_801514B0(PlayState* play, u16 arg1, u8 arg2) {
 
     msgCtx->currentTextId = arg1;
 
-    if (gSaveContext.options.language == LANGUAGE_JPN) {
+    if (!loadFromMessageTable) {
+        // no-op
+    } else if (gSaveContext.options.language == LANGUAGE_JPN) {
         Message_FindMessage(play, arg1);
         msgCtx->msgLength = font->messageEnd;
         // BENTODO

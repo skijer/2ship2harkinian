@@ -923,7 +923,7 @@ bool KaleidoItemManager_OpenPauseDescription(PlayState* play, const S2HCustomIte
     if (play == nullptr || text == nullptr) {
         return false;
     }
-    CustomMessage::SetActiveCustomMessage(text);
+    CustomMessage::SetActiveCustomMessage(text, { .isItemText = true });
     play->pauseCtx.itemDescriptionOn = true;
     func_801514B0(play, CUSTOM_MESSAGE_ID, cursorRow < 2 ? 3 : 1);
     return true;

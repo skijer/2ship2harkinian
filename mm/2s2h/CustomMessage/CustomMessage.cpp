@@ -13,6 +13,10 @@ extern "C" const char* CustomMessage_GetActiveIconPath(void) {
     return activeCustomMessage.iconPath.empty() ? nullptr : activeCustomMessage.iconPath.c_str();
 }
 
+extern "C" bool CustomMessage_IsActiveIconQuestSized(void) {
+    return activeCustomMessage.iconPath.find("icon_item_24_static") != std::string::npos;
+}
+
 std::string CustomMessage::RemoveColorCodes(const std::string& input) {
     std::string output = input;
     const std::vector<std::string> codes = { "%r", "%w", "%y", "%g", "%b", "%p" };
@@ -58,19 +62,34 @@ void CustomMessage::ReplaceColorChars(std::string* msg) {
     CustomMessage::Replace(msg, "%p", "\x06");
 }
 
-void CustomMessage::AddLineBreaks(std::string* msg, float maxWidth) {
+static bool EndsSentence(const std::string& msg, size_t end) {
+    while (end > 0 && (uint8_t)msg[end - 1] <= ' ') {
+        --end;
+    }
+    return end > 0 && std::string_view(".!?:").find(msg[end - 1]) != std::string_view::npos;
+}
+
+void CustomMessage::AddLineBreaks(std::string* msg, float maxWidth, bool isItemText) {
     const float MAX_TEXTBOX_WIDTH = maxWidth;
-    const int MAX_LINES_PER_PAGE = 3;
+    const int MAX_LINES_PER_PAGE = isItemText ? 4 : 3;
 
     float currentLineWidth = 0.0f;
     int currentLineCount = 0;
     size_t lastSpaceIndex = std::string::npos;
+    bool hasWrapped = false;
 
     for (size_t i = 0; i < msg->size(); ++i) {
         char currentChar = (*msg)[i];
 
+        // Many texts are broken by hand for OoT's lines: once a line wraps, its sentence flows on past the old breaks.
+        if (currentChar == 0x11 && hasWrapped && !EndsSentence(*msg, i)) {
+            currentChar = ' ';
+            (*msg)[i] = currentChar;
+        }
+
         // Handle existing newlines
         if (currentChar == 0x11) {
+            hasWrapped = false;
             currentLineWidth = 0.0f;
             lastSpaceIndex = std::string::npos;
             ++currentLineCount;
@@ -83,6 +102,7 @@ void CustomMessage::AddLineBreaks(std::string* msg, float maxWidth) {
 
         // Handle existing box breaks
         if (currentChar == 0x10) {
+            hasWrapped = false;
             currentLineWidth = 0.0f;
             lastSpaceIndex = std::string::npos;
             currentLineCount = 0;
@@ -103,6 +123,7 @@ void CustomMessage::AddLineBreaks(std::string* msg, float maxWidth) {
         // Check if adding this character would exceed width
         if (currentLineWidth + charWidth > MAX_TEXTBOX_WIDTH) {
             size_t breakPosition;
+            hasWrapped = isItemText;
             if (lastSpaceIndex != std::string::npos) {
                 breakPosition = lastSpaceIndex;
                 // Break at the last space
@@ -197,7 +218,7 @@ void CustomMessage::LoadCustomMessageIntoFont(CustomMessage::Entry entry) {
         CustomMessage::Replace(&entry.msg, "\n", "\x11");
         CustomMessage::Replace(&entry.msg, "&", "\x11");
         CustomMessage::Replace(&entry.msg, "^", "\x10");
-        CustomMessage::AddLineBreaks(&entry.msg, entry.icon == 0xFE ? 300.0f : 260.0f);
+        CustomMessage::AddLineBreaks(&entry.msg, entry.icon == 0xFE ? 300.0f : 272.0f, entry.isItemText);
         CustomMessage::EnsureMessageEnd(&entry.msg);
     }
 

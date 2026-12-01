@@ -7,10 +7,13 @@
 #define BUFFER_SIZE 8192
 #define MESSAGE_HEADER_SIZE 11
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 const char* CustomMessage_GetActiveIconPath(void);
+bool CustomMessage_IsActiveIconQuestSized(void);
 #ifdef __cplusplus
 }
 #endif
@@ -34,6 +37,7 @@ struct Entry {
     bool autoFormat = true;
     std::string msg = "";
     std::string iconPath;
+    bool isItemText = false;
 };
 
 void RegisterHooks();
@@ -43,7 +47,7 @@ void SetActiveCustomMessage(std::string msg, Entry options = {});
 // Helpers
 std::string RemoveColorCodes(const std::string& input);
 void Replace(std::string* msg, const std::string& placeholder, const std::string& value);
-void AddLineBreaks(std::string* msg, float maxWidth = 300.0f);
+void AddLineBreaks(std::string* msg, float maxWidth = 300.0f, bool isItemText = false);
 void ReplaceColorChars(std::string* msg);
 void EnsureMessageEnd(std::string* msg);
 Entry LoadVanillaMessageTableEntry(u16 textId);

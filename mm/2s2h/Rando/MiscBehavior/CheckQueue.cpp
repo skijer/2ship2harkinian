@@ -87,8 +87,10 @@ void Rando::MiscBehavior::CheckQueue() {
                         const char* customKey = RandoItems_GetKey(randoItemId);
                         if (const auto* item = CustomItemRegistry_Find(customKey)) {
                             CustomItemRegistry_PrepareAcquisitionMessage(customKey);
-                            if (item->getItemText != nullptr)
+                            if (item->getItemText != nullptr) {
                                 entry.msg = item->getItemText;
+                                entry.isItemText = true;
+                            }
                             if (item->iconPath != nullptr) {
                                 entry.icon = ITEM_OCARINA_OF_TIME;
                                 entry.iconPath = item->iconPath;
