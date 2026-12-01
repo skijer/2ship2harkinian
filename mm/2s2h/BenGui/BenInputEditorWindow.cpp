@@ -1,4 +1,5 @@
 #include "BenInputEditorWindow.h"
+#include "2s2h/ModApi/ModButtons/ModButtons.h"
 #include <ship/Context.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/controller/controldevice/controller/mapping/ControllerRumbleMapping.h>
@@ -1402,6 +1403,10 @@ void BenInputEditorWindow::DrawPortTabContents(uint8_t portIndex) {
                            "but otherwise have no use on their own.");
         DrawButtonLine("M1", portIndex, BTN_CUSTOM_MODIFIER1);
         DrawButtonLine("M2", portIndex, BTN_CUSTOM_MODIFIER2);
+        for (const ModModifierButton& button : ModButtons_GetAll()) {
+            ImGui::TextWrapped("%s: %s", button.name.c_str(), button.label.c_str());
+            DrawButtonLine(button.name.c_str(), portIndex, button.mask);
+        }
     }
 
     if (ImGui::CollapsingHeader("Analog Stick", NULL, ImGuiTreeNodeFlags_DefaultOpen)) {

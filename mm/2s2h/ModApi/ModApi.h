@@ -260,6 +260,7 @@ typedef struct {
     bool (*AwardRandoCheck)(int32_t check);
     uint8_t (*GetRandoCheckItemCategory)(int32_t check);
     void (*DrawRandoItem)(int32_t randoItem, Actor* actor);
+    uint32_t (*RegisterModifierButton)(const char* key, const char* label);
 } S2HModApi;
 
 #define S2H_REGISTER_HOOK(api, name, callback) ((api)->RegisterHookByName(#name, (void*)S2H_CheckHook_##name(callback)))

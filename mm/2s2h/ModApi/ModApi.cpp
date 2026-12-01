@@ -1,5 +1,6 @@
 #include "2s2h/Unbound/UnboundAudio.h"
 #include "2s2h/ModApi/ModDungeons/DungeonRegistry.h"
+#include "2s2h/ModApi/ModButtons/ModButtons.h"
 #include "2s2h/ModApi/ModCounters/ModCounters.h"
 #include "ModApi.h"
 #include "ModStore/ModStore.h"
@@ -488,6 +489,7 @@ S2HModApi BuildTable() {
     api.RegisterOcarinaSong = OcarinaSongRegistry_Register;
     api.FindOcarinaSong = OcarinaSongRegistry_FindByItem;
     api.SetCustomItemNamePath = CustomItemRegistry_SetNamePath;
+    api.RegisterModifierButton = ModButtons_Register;
     api.GetShownLayoutPage = KaleidoItemManager_GetShownLayoutPage;
     api.DrawPlayerPreview = KaleidoItemManager_DrawPlayerPreview;
     api.RegisterSequence = Unbound_RegisterSequence;
