@@ -3,6 +3,8 @@
 
 #include "2s2h/ModApi/ModApi.h"
 
+#include <string.h>
+
 #define Z64ITEMS_MELEE_NONE 0
 #define Z64ITEMS_MELEE_KOKIRI_SWORD 1
 #define Z64ITEMS_MELEE_RAZOR_SWORD 2
@@ -10,6 +12,15 @@
 #define Z64ITEMS_MELEE_GREAT_FAIRY_SWORD 4
 #define Z64ITEMS_MELEE_DEKU_STICK 5
 #define Z64ITEMS_MELEE_ZORA_BOOMERANG 6
+
+static inline bool Z64Items_IsKeyIn(const char* key, const char* const* keys, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (strcmp(key, keys[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static inline S2HCustomItemDefinition Z64Items_Define(const char* key, const char* iconPath,
                                                       const char* itemNameTexturePath) {

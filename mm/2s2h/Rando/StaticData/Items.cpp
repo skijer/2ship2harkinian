@@ -680,14 +680,44 @@ const std::map<RandoItemId, std::vector<std::string>> fakeItemNames = {
     { RI_WALLET_ADULT, { "Silver Wallet", "Medium Wallet" } },
 };
 
+bool IsSong(RandoItemId randoItemId) {
+    switch (randoItemId) {
+        case RI_PROGRESSIVE_LULLABY:
+        case RI_SONG_DOUBLE_TIME:
+        case RI_SONG_ELEGY:
+        case RI_SONG_EPONA:
+        case RI_SONG_HEALING:
+        case RI_SONG_INVERTED_TIME:
+        case RI_SONG_LULLABY_INTRO:
+        case RI_SONG_LULLABY:
+        case RI_SONG_NOVA:
+        case RI_SONG_OATH:
+        case RI_SONG_SARIA:
+        case RI_SONG_SOARING:
+        case RI_SONG_SONATA:
+        case RI_SONG_STORMS:
+        case RI_SONG_SUN:
+        case RI_SONG_TIME:
+            return true;
+        default:
+            return false;
+    }
+}
+
 std::string GetItemName(RandoItemId randoItemId, bool includeArticle, RandoCheckId randoCheckId) {
     const auto row = Items.find(randoItemId);
     if (row != Items.end()) {
         if (const char* label = ModLabels_Get(S2H_LABEL_ITEM, gSaveContext.options.language, row->second.itemId))
             return label;
     }
-    if (const char* key = ProgressiveItems_ResolveRando(randoItemId, RandoInfCustom_GetActiveBank()))
-        return key;
+    const char* chainKey = ProgressiveItems_ResolveRando(randoItemId, RandoInfCustom_GetActiveBank());
+    const char* itemKey = chainKey != nullptr ? chainKey : RandoItems_GetKey(randoItemId);
+    if (itemKey != nullptr) {
+        const std::string displayName = CustomItemRegistry_GetDisplayName(itemKey);
+        if (!displayName.empty()) {
+            return displayName;
+        }
+    }
     std::string result;
 
     if (includeArticle && !Ship_IsCStringEmpty(Rando::StaticData::Items[randoItemId].article)) {

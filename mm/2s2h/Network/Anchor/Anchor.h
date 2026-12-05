@@ -68,6 +68,8 @@ typedef struct AnchorClient {
     Player* player = nullptr;
 } AnchorClient;
 
+void DummyPlayer_RefreshNameTag(Actor* actor, const AnchorClient& client);
+
 typedef struct {
     uint32_t ownerClientId;
     u8 pvpMode;           // 0 = off, 1 = on, 2 = on with friendly fire
@@ -145,11 +147,13 @@ class Anchor : public Network {
     RoomState roomState{};
 
     inline static const std::string GLOBAL_ROOM_ID = "2ship-global";
+    inline static const char* SHOW_PLAYER_NAMES_CVAR = "gNetwork.Anchor.ShowPlayerNames";
     static bool IsGlobalRoom();
     static std::string RoomToJoin();
 
     void Init();
     void Enable();
+    void RefreshPlayerNameTags();
     uint32_t GetDummyPlayerClientId(const Actor* actor);
     bool GetPlayerColor(const Actor* actor, Color_RGB8* color);
     void SendPacket_Summon(uint32_t clientId);

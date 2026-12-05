@@ -35,7 +35,10 @@ void RandoItems_DrawAny(int32_t randoItem, struct Actor* actor);
 int32_t RandoItems_Register(const char* key);
 void RandoItems_RebuildRow(const char* key);
 void RandoItems_BuildItemTable();
-void RandoItems_AddToPool(std::vector<RandoItemId>& itemPool);
+// extraCopies are Plentiful's: the pool takes only those that fit.
+void RandoItems_AddToPool(const RandoSaveInfo& save, std::vector<RandoItemId>& itemPool,
+                          std::vector<RandoItemId>& extraCopies);
+void RandoItems_OwnNativeTwin(RandoItemId nativeItem);
 
 void RandoItems_Give(RandoItemId randoItemId);
 void RandoItems_Remove(RandoItemId randoItemId);

@@ -178,6 +178,28 @@ RandoItemType GetStyleType(S2HContainerStyle style, RandoItemType derived) {
     }
 }
 
+bool HasPlentifulCopy(const S2HCustomItemRandomizer& block, const RandoSaveInfo& save) {
+    if (save.randoSaveOptions[RO_PLENTIFUL_ITEMS] != RO_ITEM_POOL_PLENTIFUL) {
+        return false;
+    }
+    if ((block.flags & S2H_CUSTOM_ITEM_RANDO_DUNGEON_REWARD) != 0) {
+        return save.randoSaveOptions[RO_SHUFFLE_BOSS_REMAINS] == RO_GENERIC_YES;
+    }
+    return (block.flags & (S2H_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY | S2H_CUSTOM_ITEM_RANDO_SONG)) == 0;
+}
+
+bool IsNativeTwinPooled(const S2HCustomItemRandomizer& block, const std::vector<RandoItemId>& itemPool) {
+    return block.nativeTwin != 0 &&
+           std::find(itemPool.begin(), itemPool.end(), static_cast<RandoItemId>(block.nativeTwin)) != itemPool.end();
+}
+
+RandoItemId PickPoolItem(const ModItem& item, const S2HCustomItemRandomizer& block) {
+    if (block.poolSourceCount == 0) {
+        return static_cast<RandoItemId>(item.randoItem);
+    }
+    return static_cast<RandoItemId>(block.poolSources[Ship_Random(0, block.poolSourceCount)]);
+}
+
 S2HRandoInfBank GetActiveBank() {
     return RandoInfCustom_GetActiveBank();
 }
@@ -274,7 +296,8 @@ void RandoItems_BuildItemTable() {
     }
 }
 
-void RandoItems_AddToPool(std::vector<RandoItemId>& itemPool) {
+void RandoItems_AddToPool(const RandoSaveInfo& save, std::vector<RandoItemId>& itemPool,
+                          std::vector<RandoItemId>& extraCopies) {
     for (const ModItem& item : sItems) {
         const S2HCustomItemRandomizer* block = GetRandomizerBlock(item);
         if (block == nullptr) {
@@ -293,12 +316,25 @@ void RandoItems_AddToPool(std::vector<RandoItemId>& itemPool) {
         const uint32_t optionCount =
             block->poolCountOption != nullptr ? RandoOptions_GetForSeed(block->poolCountOption) : 0;
         const uint32_t count = block->poolCount + optionCount;
-        if (block->poolSourceCount == 0) {
-            itemPool.insert(itemPool.end(), count, static_cast<RandoItemId>(item.randoItem));
+        if (count == 0 || IsNativeTwinPooled(*block, itemPool)) {
             continue;
         }
-        for (uint32_t i = 0; i < count; i++) {
-            itemPool.push_back(static_cast<RandoItemId>(block->poolSources[Ship_Random(0, block->poolSourceCount)]));
+        const bool isDropped = save.randoSaveOptions[RO_PLENTIFUL_ITEMS] == RO_ITEM_POOL_SCARCE &&
+                               (block->flags & S2H_CUSTOM_ITEM_RANDO_SCARCE_DROP) != 0;
+        for (uint32_t i = isDropped ? 1 : 0; i < count; i++) {
+            itemPool.push_back(PickPoolItem(item, *block));
+        }
+        if (HasPlentifulCopy(*block, save)) {
+            extraCopies.push_back(PickPoolItem(item, *block));
+        }
+    }
+}
+
+void RandoItems_OwnNativeTwin(RandoItemId nativeItem) {
+    for (const ModItem& item : sItems) {
+        const S2HCustomItemRandomizer* block = GetRandomizerBlock(item);
+        if (block != nullptr && block->nativeTwin != 0 && block->nativeTwin == nativeItem) {
+            RandoItems_SetOwned(item.randoItem, GetActiveBank(), true);
         }
     }
 }

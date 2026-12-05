@@ -18,6 +18,14 @@ struct PlayState;
 typedef enum {
     S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT = 1 << 0,
     S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE = 1 << 1,
+    // Plentiful pools hold no extra copy of it.
+    S2H_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY = 1 << 2,
+    // Scarce pools hold one copy less, so its chain never reaches the last level.
+    S2H_CUSTOM_ITEM_RANDO_SCARCE_DROP = 1 << 3,
+    // Plentiful pools hold an extra copy only while boss remains can be anywhere.
+    S2H_CUSTOM_ITEM_RANDO_DUNGEON_REWARD = 1 << 4,
+    // MM has no song locations to confine songs to, so a song never gets an extra copy.
+    S2H_CUSTOM_ITEM_RANDO_SONG = 1 << 5,
 } S2HCustomItemRandomizerFlags;
 
 // Container Style Matches Contents classes. Mods read them through the "rando.container_style" service.
@@ -142,6 +150,8 @@ typedef struct {
     const S2HKeyRing* keyRing;
     // S2HContainerStyle; NONE derives it from the advancement flag.
     uint8_t containerStyle;
+    // The RandoItemId that is this same item: a pool holding it takes no copy of this one, and receiving it owns both.
+    int32_t nativeTwin;
 } S2HCustomItemRandomizer;
 
 typedef void (*S2HPickupVariantReceiveFunc)(const char* itemKey, const char* variantKey);

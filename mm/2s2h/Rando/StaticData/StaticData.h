@@ -60,6 +60,7 @@ RandoItemId GetItemIdFromVanillaItemId(u32 itemId);
 u8 GetIconForZMessage(RandoItemId itemId);
 const char* GetIconTexturePath(RandoItemId itemId);
 bool ShouldShowGetItemCutscene(RandoItemId itemId);
+bool IsSong(RandoItemId randoItemId);
 std::string GetItemName(RandoItemId randoItemId, bool includeArticle = true, RandoCheckId randoCheckId = RC_UNKNOWN);
 std::string GetTrapMessage();
 std::vector<std::string> GetTrickNames(RandoItemId randoItemId);

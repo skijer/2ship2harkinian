@@ -65,6 +65,7 @@ extern std::unordered_map<int32_t, const char*> accessDungeonOptions;
 extern std::unordered_map<int32_t, const char*> accessTrialsOptions;
 extern std::unordered_map<int32_t, const char*> dungeonItemPlacementOptions;
 extern std::unordered_map<int32_t, const char*> majoraSoulOptions;
+extern std::unordered_map<int32_t, const char*> itemPoolOptions;
 
 namespace {
 
@@ -270,33 +271,9 @@ void AddPickupVariant(nlohmann::json& entry, RandoItemId item) {
     entry["variantOfName"] = owner != nullptr && owner->displayName != nullptr ? owner->displayName : variant->itemKey;
 }
 
-bool IsNativeSong(RandoItemId item) {
-    switch (item) {
-        case RI_PROGRESSIVE_LULLABY:
-        case RI_SONG_DOUBLE_TIME:
-        case RI_SONG_ELEGY:
-        case RI_SONG_EPONA:
-        case RI_SONG_HEALING:
-        case RI_SONG_INVERTED_TIME:
-        case RI_SONG_LULLABY_INTRO:
-        case RI_SONG_LULLABY:
-        case RI_SONG_NOVA:
-        case RI_SONG_OATH:
-        case RI_SONG_SARIA:
-        case RI_SONG_SOARING:
-        case RI_SONG_SONATA:
-        case RI_SONG_STORMS:
-        case RI_SONG_SUN:
-        case RI_SONG_TIME:
-            return true;
-        default:
-            return false;
-    }
-}
-
 bool IsSong(RandoItemId item) {
     const char* key = RandoItems_GetKey(item);
-    return key != nullptr ? std::strstr(key, ".song.") != nullptr : IsNativeSong(item);
+    return key != nullptr ? std::strstr(key, ".song.") != nullptr : Rando::StaticData::IsSong(item);
 }
 
 const char* CheckType(const Rando::StaticData::RandoStaticCheck& check) {
@@ -648,6 +625,27 @@ std::set<std::string> sOptionsDrawnByFleet;
 
 } // namespace
 
+static nlohmann::json ReadSeedHints() {
+    if (!FleetRuntime_HasSession()) {
+        return nlohmann::json::object();
+    }
+    const nlohmann::json hints = FleetRuntime_Seed().value("hints", nlohmann::json());
+    return hints.is_object() ? hints.value("mm", nlohmann::json::object()) : nlohmann::json::object();
+}
+
+std::string FleetRando_FindItemLocation(int32_t randoItem) {
+    const nlohmann::json locations = ReadSeedHints().value("itemLocations", nlohmann::json::object());
+    return locations.value(ItemName(static_cast<RandoItemId>(randoItem)), std::string());
+}
+
+std::vector<std::pair<uint32_t, std::string>> FleetRando_ListGossipHints() {
+    std::vector<std::pair<uint32_t, std::string>> hints;
+    for (const nlohmann::json& hint : ReadSeedHints().value("gossipPool", nlohmann::json::array())) {
+        hints.emplace_back(hint.value("weight", 1u), hint.value("text", std::string()));
+    }
+    return hints;
+}
+
 bool FleetRando_IsOptionDrawnByFleet(const char* cvar) {
     return sOptionsDrawnByFleet.contains(cvar);
 }
@@ -901,6 +899,9 @@ char* FleetRando_Request(const char* op, const char* json) {
                     break;
                 case RO_SHUFFLE_MAJORA_SOUL:
                     choices = &majoraSoulOptions;
+                    break;
+                case RO_PLENTIFUL_ITEMS:
+                    choices = &itemPoolOptions;
                     break;
                 case RO_MAJORA_SOUL_STONE_COUNT:
                     entry["max"] = 3;

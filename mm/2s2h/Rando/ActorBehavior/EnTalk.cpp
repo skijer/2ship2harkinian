@@ -1,5 +1,6 @@
 #include "ActorBehavior.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
+#include "2s2h/Fleet/FleetRando.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
 extern "C" {
@@ -46,8 +47,7 @@ void ApplyRemainsHint(u16* textId, bool* loadFromMessageTable) {
         }
 
         icon = Rando::StaticData::GetIconForZMessage(randoItemId);
-        RandoCheckId randoCheckId = Rando::FindItemPlacement(randoItemId);
-        CustomMessage::Replace(&msg, "{{location}}", Rando::StaticData::GetLocationNameForHint(randoCheckId, false));
+        CustomMessage::Replace(&msg, "{{location}}", Rando::GetItemLocationHint(randoItemId));
     }
 
     CustomMessage::Entry entry = {
@@ -121,7 +121,8 @@ void ApplyTransformationHints(u16* textId, bool* loadFromMessageTable) {
             }
             CustomMessage::Replace(&msg, "{{locations}}", locationStr);
         } else {
-            CustomMessage::Replace(&msg, "{{locations}}", "%gLink's pocket%w");
+            const std::string elsewhere = FleetRando_FindItemLocation(randoItemId);
+            CustomMessage::Replace(&msg, "{{locations}}", elsewhere.empty() ? "%gLink's pocket%w" : elsewhere);
         }
     }
 

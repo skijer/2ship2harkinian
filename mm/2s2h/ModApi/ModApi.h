@@ -40,6 +40,7 @@ extern "C" {
 #include "2s2h/ModApi/RandoOptions/RandoOptions.h"
 #include "2s2h/ModApi/TimeControl/TimeControl.h"
 #include "2s2h/ModApi/Timers/Timers.h"
+#include "2s2h/ModApi/Lens/Lens.h"
 #include "2s2h/ModApi/UserFiles/UserFiles.h"
 #include "2s2h/ModApi/VanillaItems/VanillaItems.h"
 
@@ -261,6 +262,9 @@ typedef struct {
     uint8_t (*GetRandoCheckItemCategory)(int32_t check);
     void (*DrawRandoItem)(int32_t randoItem, Actor* actor);
     uint32_t (*RegisterModifierButton)(const char* key, const char* label);
+    // The Lens of Truth stays on while any owner claims it; showsCircle false reveals across the whole screen.
+    bool (*RequestLens)(const char* owner, bool showsCircle);
+    void (*ReleaseLens)(const char* owner);
 } S2HModApi;
 
 #define S2H_REGISTER_HOOK(api, name, callback) ((api)->RegisterHookByName(#name, (void*)S2H_CheckHook_##name(callback)))

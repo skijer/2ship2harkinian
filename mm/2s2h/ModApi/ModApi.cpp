@@ -490,6 +490,8 @@ S2HModApi BuildTable() {
     api.FindOcarinaSong = OcarinaSongRegistry_FindByItem;
     api.SetCustomItemNamePath = CustomItemRegistry_SetNamePath;
     api.RegisterModifierButton = ModButtons_Register;
+    api.RequestLens = Lens_Request;
+    api.ReleaseLens = Lens_Release;
     api.GetShownLayoutPage = KaleidoItemManager_GetShownLayoutPage;
     api.DrawPlayerPreview = KaleidoItemManager_DrawPlayerPreview;
     api.RegisterSequence = Unbound_RegisterSequence;
@@ -511,6 +513,7 @@ void ModApi_Init() {
     KaleidoEquipManager_Init();
     VanillaItems_Init();
     Timers_Init();
+    Lens_Init();
     AudioMix_Init();
     PlayerInput_Init();
     FormRegistry_Init();

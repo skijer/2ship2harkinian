@@ -758,6 +758,14 @@ bool FormRegistry_IsCurrentFormIn(const char* const* formKeys, uint32_t formKeyC
     return false;
 }
 
+uint8_t FormRegistry_GetWornMask(void) {
+    return sAppliedForm == nullptr ? PLAYER_MASK_NONE : sAppliedForm->definition.wornMask;
+}
+
+uint8_t FormRegistry_GetOcarinaInstrument(void) {
+    return sAppliedForm == nullptr ? OCARINA_INSTRUMENT_OFF : sAppliedForm->definition.ocarinaInstrument;
+}
+
 bool FormRegistry_IsCurrentFormAdult(void) {
     const RegisteredForm* wornForm = GetWornForm();
     return wornForm != nullptr && wornForm->definition.isAdult;

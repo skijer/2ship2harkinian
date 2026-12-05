@@ -15,6 +15,80 @@ namespace Rando {
 
 namespace Logic {
 
+namespace {
+
+constexpr int ScarceHearts = 12;
+
+// Health, tokens, fairies and maps already come in the amounts the checks or the options set.
+bool IsCopiedByPlentiful(RandoItemId item) {
+    if (item == RI_TRIFORCE_PIECE || item == RI_SKELETON_KEY || StaticData::IsSong(item)) {
+        return false;
+    }
+    switch (StaticData::Items[item].randoItemType) {
+        case RITYPE_BOSS_KEY:
+        case RITYPE_SMALL_KEY:
+        case RITYPE_MASK:
+        case RITYPE_MAJOR:
+            return true;
+        case RITYPE_LESSER: {
+            const ItemId vanillaItem = (ItemId)StaticData::Items[item].itemId;
+            return vanillaItem != ITEM_TINGLE_MAP && vanillaItem != ITEM_DUNGEON_MAP && vanillaItem != ITEM_COMPASS;
+        }
+        default:
+            return false;
+    }
+}
+
+std::vector<RandoItemId> ListPlentifulCopies(const std::vector<RandoItemId>& itemPool) {
+    std::set<RandoItemId> seen;
+    std::vector<RandoItemId> copies;
+    for (RandoItemId item : itemPool) {
+        if (seen.insert(item).second && IsCopiedByPlentiful(item)) {
+            copies.push_back(item);
+        }
+    }
+    return copies;
+}
+
+void RemoveCopies(std::vector<RandoItemId>& itemPool, RandoItemId item, size_t count) {
+    for (; count > 0; count--) {
+        const auto found = std::find(itemPool.begin(), itemPool.end(), item);
+        if (found == itemPool.end()) {
+            return;
+        }
+        itemPool.erase(found);
+    }
+}
+
+void MakePoolScarce(const RandoSaveInfo& saveInfo, std::vector<RandoItemId>& itemPool) {
+    for (RandoItemId item :
+         { RI_PROGRESSIVE_BOW, RI_PROGRESSIVE_BOMB_BAG, RI_PROGRESSIVE_MAGIC, RI_PROGRESSIVE_SWORD }) {
+        RemoveCopies(itemPool, item, 1);
+    }
+    std::erase(itemPool, RI_DOUBLE_DEFENSE);
+    std::erase(itemPool, RI_HEART_CONTAINER);
+    const int missingHearts = std::max(0, ScarceHearts - (int)saveInfo.randoSaveOptions[RO_STARTING_HEALTH]);
+    const size_t pieces = std::count(itemPool.begin(), itemPool.end(), RI_HEART_PIECE);
+    const size_t keptPieces = std::min<size_t>(pieces, missingHearts * 4);
+    RemoveCopies(itemPool, RI_HEART_PIECE, pieces - keptPieces);
+}
+
+// Extra copies only take room that junk would: a pool with few checks keeps every item it needs.
+void AddFittingCopies(const std::vector<RandoCheckId>& checkPool, std::vector<RandoItemId>& itemPool,
+                      std::vector<RandoItemId>& extraCopies) {
+    const size_t needed = std::count_if(itemPool.begin(), itemPool.end(), [](RandoItemId item) {
+        return StaticData::Items[item].randoItemType != RITYPE_JUNK;
+    });
+    const size_t room = checkPool.size() > needed ? checkPool.size() - needed : 0;
+    for (size_t i = 0; i < extraCopies.size(); i++) {
+        std::swap(extraCopies[i], extraCopies[Ship_Random(0, extraCopies.size())]);
+    }
+    extraCopies.resize(std::min(room, extraCopies.size()));
+    itemPool.insert(itemPool.end(), extraCopies.begin(), extraCopies.end());
+}
+
+} // namespace
+
 void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool, std::vector<RandoItemId>& itemPool) {
     std::vector<RandoItemId> startingItems = Rando::GetStartingItemsFromSave(saveInfo);
     std::vector<RandoItemId> computedStartingItems = Rando::GetComputedStartingItems(saveInfo);
@@ -360,42 +434,11 @@ void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool
         }
     }
 
-    // Plentiful
-    if (saveInfo.randoSaveOptions[RO_PLENTIFUL_ITEMS] == RO_GENERIC_YES) {
-        std::vector<RandoItemId> plentifulItems;
-        for (size_t i = 0; i < itemPool.size(); i++) {
-            // The user can specify exactly how many pieces they want to shuffle, so skip those
-            if (itemPool[i] == RI_TRIFORCE_PIECE) {
-                continue;
-            }
-            if (itemPool[i] == RI_SKELETON_KEY) {
-                continue;
-            }
-
-            switch (Rando::StaticData::Items[itemPool[i]].randoItemType) {
-                case RITYPE_BOSS_KEY:
-                case RITYPE_SMALL_KEY:
-                case RITYPE_MASK:
-                case RITYPE_MAJOR:
-                    plentifulItems.push_back(itemPool[i]);
-                    break;
-                case RITYPE_LESSER:
-                    if (Rando::StaticData::Items[itemPool[i]].itemId != ITEM_TINGLE_MAP &&
-                        Rando::StaticData::Items[itemPool[i]].itemId != ITEM_DUNGEON_MAP &&
-                        Rando::StaticData::Items[itemPool[i]].itemId != ITEM_COMPASS) {
-                        plentifulItems.push_back(itemPool[i]);
-                    }
-                    break;
-                case RITYPE_HEALTH:
-                case RITYPE_JUNK:
-                default:
-                    break;
-            }
-        }
-
-        for (RandoItemId plentifulItem : plentifulItems) {
-            itemPool.push_back(plentifulItem);
-        }
+    std::vector<RandoItemId> extraCopies;
+    if (saveInfo.randoSaveOptions[RO_PLENTIFUL_ITEMS] == RO_ITEM_POOL_PLENTIFUL) {
+        extraCopies = ListPlentifulCopies(itemPool);
+    } else if (saveInfo.randoSaveOptions[RO_PLENTIFUL_ITEMS] == RO_ITEM_POOL_SCARCE) {
+        MakePoolScarce(saveInfo, itemPool);
     }
 
     // Traps
@@ -407,9 +450,11 @@ void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool
         }
     }
 
-    RandoItems_AddToPool(itemPool);
-    EnemySouls_AddToPool(saveInfo, itemPool);
+    RandoItems_AddToPool(saveInfo, itemPool, extraCopies);
+    EnemySouls_AddToPool(saveInfo, itemPool, extraCopies);
     std::erase_if(itemPool, [](RandoItemId item) { return EnemyRandomizer::IsCustomSoulItemExcluded(item); });
+    std::erase_if(extraCopies, [](RandoItemId item) { return EnemyRandomizer::IsCustomSoulItemExcluded(item); });
+    AddFittingCopies(checkPool, itemPool, extraCopies);
     ProgressiveItems_ConfigurePool(itemPool);
     PlaceVanillaDungeonItems(saveInfo, checkPool, itemPool);
 }

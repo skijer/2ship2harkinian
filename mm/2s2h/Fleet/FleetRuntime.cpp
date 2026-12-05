@@ -23,6 +23,7 @@
 #include "2s2h/ModApi/RandoInfCustom/RandoInfCustom.h"
 #include "2s2h/ModApi/RandoOptions/RandoOptions.h"
 #include "2s2h/ModApi/ModApi.h"
+#include "2s2h/ModApi/Forms/FormRegistry.h"
 #include "2s2h/SaveManager/SaveManager.h"
 #include "2s2h/SaveManager/SaveSections.h"
 #include "2s2h/BenJsonConversions.hpp"
@@ -36,6 +37,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+void func_808388B8(PlayState* play, Player* player, PlayerTransformation playerForm);
 }
 
 #include "CrossEntranceMmGrottos.h"
@@ -166,8 +168,6 @@ void Grant(const nlohmann::json& delivery) {
 struct SharedTierGrant {
     RandoItemId item = RI_UNKNOWN;
     const char* key = nullptr;
-    s16 upgrade = -1;
-    u8 upgradeValue = 0;
 };
 
 constexpr const char* kInfiniteOption = "oot.infinite_upgrades";
@@ -196,13 +196,11 @@ std::vector<SharedTierGrant> SharedTierGrants(const std::string& key) {
         infinite = "nei.infinite.magic";
     } else if (key == "dekuStickBag") {
         levels = { { .key = "nei.bag.deku_sticks" },
-                   { .upgrade = UPG_DEKU_STICKS, .upgradeValue = 2 },
-                   { .upgrade = UPG_DEKU_STICKS, .upgradeValue = 3 } };
+                   { .key = "nei.bag.deku_sticks_20" },
+                   { .key = "nei.bag.deku_sticks_30" } };
         infinite = "nei.infinite.deku_sticks";
     } else if (key == "dekuNutBag") {
-        levels = { { .key = "nei.bag.deku_nuts" },
-                   { .upgrade = UPG_DEKU_NUTS, .upgradeValue = 2 },
-                   { .upgrade = UPG_DEKU_NUTS, .upgradeValue = 3 } };
+        levels = { { .key = "nei.bag.deku_nuts" }, { .key = "nei.bag.deku_nuts_30" }, { .key = "nei.bag.deku_nuts_40" } };
         infinite = "nei.infinite.deku_nuts";
     } else if (key == "bombchuBags") {
         levels = { { .key = "nei.bag.bombchus" }, { .key = "nei.bag.bombchus_30" }, { .key = "nei.bag.bombchus_50" } };
@@ -212,15 +210,6 @@ std::vector<SharedTierGrant> SharedTierGrants(const std::string& key) {
         levels.push_back({ .key = infinite });
     }
     return levels;
-}
-
-void GiveUpgradeFilled(s16 upgrade, u8 value) {
-    constexpr ItemId kHeldItems[] = { ITEM_DEKU_STICK, ITEM_DEKU_NUT };
-    const ItemId held = kHeldItems[upgrade == UPG_DEKU_STICKS ? 0 : 1];
-    Inventory_ChangeUpgrade(upgrade, value);
-    if (INV_CONTENT(held) == held) {
-        AMMO(held) = CUR_CAPACITY(upgrade);
-    }
 }
 
 uint16_t TierReceipt(const std::string& key, int level) {
@@ -248,8 +237,6 @@ bool GrantSharedTier(const std::string& key, int current, const nlohmann::json& 
     const SharedTierGrant& grant = levels[current];
     if (grant.key != nullptr) {
         CustomItemRegistry_ReceiveGetItem(grant.key);
-    } else if (grant.upgrade >= 0) {
-        GiveUpgradeFilled(grant.upgrade, grant.upgradeValue);
     } else {
         Rando::GiveItem(grant.item);
     }
@@ -491,13 +478,80 @@ void SetSharedMagic(int magic) {
     }
 }
 
+// The other game's form, waiting for Link to be free to take it.
+std::string sPendingForm;
+
+struct NativeForm {
+    PlayerTransformation form;
+    ItemId mask;
+};
+
+constexpr NativeForm kNativeForms[] = {
+    { PLAYER_FORM_FIERCE_DEITY, ITEM_MASK_FIERCE_DEITY },
+    { PLAYER_FORM_GORON, ITEM_MASK_GORON },
+    { PLAYER_FORM_ZORA, ITEM_MASK_ZORA },
+    { PLAYER_FORM_DEKU, ITEM_MASK_DEKU },
+};
+
+// A custom form is worn over the human body.
+PlayerTransformation NativeFormOf(const std::string& key) {
+    for (const NativeForm& native : kNativeForms) {
+        if (key == FormRegistry_GetNativeKey(native.form)) {
+            return native.form;
+        }
+    }
+    return PLAYER_FORM_HUMAN;
+}
+
+bool OwnsNativeForm(PlayerTransformation form) {
+    for (const NativeForm& native : kNativeForms) {
+        if (native.form == form) {
+            return INV_CONTENT(native.mask) == native.mask;
+        }
+    }
+    return true;
+}
+
+bool IsFreeToTransform(Player* player) {
+    constexpr u32 busyFlags = PLAYER_STATE1_2 | PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_400 |
+                              PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_8000000 | PLAYER_STATE1_20000000;
+    return (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !(player->stateFlags1 & busyFlags) &&
+           !Player_InCsMode(gPlayState);
+}
+
+// MM's own transformation takes the native body; the custom form goes on once Link is human.
+void TakePendingForm() {
+    if (sPendingForm.empty() || sPendingForm == FormRegistry_GetCurrentKey()) {
+        sPendingForm.clear();
+        return;
+    }
+    Player* player = GET_PLAYER(gPlayState);
+    if (!IsFreeToTransform(player)) {
+        return;
+    }
+    const PlayerTransformation native = NativeFormOf(sPendingForm);
+    if (!OwnsNativeForm(native)) {
+        sPendingForm.clear();
+        return;
+    }
+    if (native != GET_PLAYER_FORM) {
+        FormRegistry_ApplyActive(nullptr);
+        func_808388B8(gPlayState, player, native);
+        return;
+    }
+    if (FormRegistry_Find(sPendingForm.c_str()) != nullptr) {
+        FormRegistry_ApplyActive(sPendingForm.c_str());
+    }
+    sPendingForm.clear();
+}
+
 nlohmann::json ReadLiveState() {
     const auto& player = gSaveContext.save.saveInfo.playerData;
-    return { { "rupees", player.rupees },
-             { "health", player.health },
-             { "magic", GetSharedMagic() },
-             { "chateau", CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) != 0 },
-             { "equips", ReadSharedEquips() } };
+    return {
+        { "rupees", player.rupees },      { "health", player.health },
+        { "magic", GetSharedMagic() },    { "chateau", CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) != 0 },
+        { "equips", ReadSharedEquips() }, { "form", FormRegistry_GetCurrentKey() }
+    };
 }
 
 void ApplyLiveState(const nlohmann::json& state) {
@@ -522,6 +576,9 @@ void ApplyLiveState(const nlohmann::json& state) {
     }
     if (state.contains("equips")) {
         ApplySharedEquips(state.at("equips"));
+    }
+    if (state.contains("form")) {
+        sPendingForm = state.at("form").get<std::string>();
     }
 }
 
@@ -847,6 +904,7 @@ void FleetRuntime_FrameEnd() {
         SynchronizeSharedTiers();
         SynchronizeBottles();
         SynchronizeLiveState();
+        TakePendingForm();
     }
 }
 

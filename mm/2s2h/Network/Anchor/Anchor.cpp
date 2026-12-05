@@ -271,6 +271,22 @@ void Anchor::RefreshClientActors() {
     refreshingActors = false;
 }
 
+void Anchor::RefreshPlayerNameTags() {
+    if (!IsSaveLoaded()) {
+        return;
+    }
+
+    for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_NPC].first; actor != NULL; actor = actor->next) {
+        if (actor->id != ACTOR_ITEM_INBOX || actor->update != DummyPlayer_Update) {
+            continue;
+        }
+        const auto client = clients.find(GetDummyPlayerClientId(actor));
+        if (client != clients.end()) {
+            DummyPlayer_RefreshNameTag(actor, client->second);
+        }
+    }
+}
+
 bool Anchor::IsSaveLoaded() {
     if (gPlayState == nullptr) {
         return false;

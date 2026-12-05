@@ -26,6 +26,7 @@
 #include <string.h>
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/ModApi/Lens/Lens.h"
 #include "2s2h/ActorTable/CustomActorTable.h"
 #include "2s2h/Unbound/SceneDB.h"
 #include "2s2h/BenPort.h"
@@ -3259,22 +3260,25 @@ void Actor_DrawLensActors(PlayState* play, s32 numLensActors, Actor** lensActors
         POLY_XLU_DISP = gfx;
     }
 
-    gfx = OVERLAY_DISP;
+    // A reveal without the circle covers the whole screen.
+    if (Lens_ShowsCircle()) {
+        gfx = OVERLAY_DISP;
 
-    gDPPipeSync(gfx++);
+        gDPPipeSync(gfx++);
 
-    gDPSetOtherMode(gfx++,
-                    G_AD_DISABLE | G_CD_MAGICSQ | G_CK_NONE | G_TC_FILT | G_TF_BILERP | G_TT_NONE | G_TL_TILE |
-                        G_TD_CLAMP | G_TP_NONE | G_CYC_1CYCLE | G_PM_NPRIMITIVE,
-                    G_AC_THRESHOLD | G_ZS_PRIM | G_RM_CLD_SURF | G_RM_CLD_SURF2);
+        gDPSetOtherMode(gfx++,
+                        G_AD_DISABLE | G_CD_MAGICSQ | G_CK_NONE | G_TC_FILT | G_TF_BILERP | G_TT_NONE | G_TL_TILE |
+                            G_TD_CLAMP | G_TP_NONE | G_CYC_1CYCLE | G_PM_NPRIMITIVE,
+                        G_AC_THRESHOLD | G_ZS_PRIM | G_RM_CLD_SURF | G_RM_CLD_SURF2);
 
-    gDPSetCombineLERP(gfx++, 1, TEXEL0, PRIMITIVE, 0, 1, TEXEL0, PRIMITIVE, 0, 1, TEXEL0, PRIMITIVE, 0, 1, TEXEL0,
-                      PRIMITIVE, 0);
-    gDPSetPrimColor(gfx++, 0, 0, 74, 0, 0, 74);
+        gDPSetCombineLERP(gfx++, 1, TEXEL0, PRIMITIVE, 0, 1, TEXEL0, PRIMITIVE, 0, 1, TEXEL0, PRIMITIVE, 0, 1, TEXEL0,
+                          PRIMITIVE, 0);
+        gDPSetPrimColor(gfx++, 0, 0, 74, 0, 0, 74);
 
-    gfxTemp = gfx;
-    Actor_DrawLensOverlay(&gfxTemp, play->actorCtx.lensMaskSize);
-    OVERLAY_DISP = gfxTemp;
+        gfxTemp = gfx;
+        Actor_DrawLensOverlay(&gfxTemp, play->actorCtx.lensMaskSize);
+        OVERLAY_DISP = gfxTemp;
+    }
 
     CLOSE_DISPS(gfxCtx);
 }

@@ -5888,6 +5888,8 @@ PlayerMeleeWeaponAnimation func_808335F4(Player* this) {
 }
 
 void func_80833728(Player* this, s32 index, u32 dmgFlags, s32 damage) {
+    // Mods silence the sword by clearing AT_ON, which vanilla sets only once per scene: arming a swing restores it.
+    this->meleeWeaponQuads[index].base.atFlags |= AT_ON;
     this->meleeWeaponQuads[index].elem.atDmgInfo.dmgFlags = dmgFlags;
     this->meleeWeaponQuads[index].elem.atDmgInfo.damage = damage;
 

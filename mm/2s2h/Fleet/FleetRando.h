@@ -13,6 +13,10 @@ char* FleetRando_Request(const char* op, const char* json);
 void FleetRando_FreeString(char* text);
 void FleetRando_ApplyCombinedSave(const nlohmann::json& seed);
 bool FleetRando_IsOptionDrawnByFleet(const char* cvar);
+// Where the seed put an item this game holds no check for; empty outside a session or when it is in none.
+std::string FleetRando_FindItemLocation(int32_t randoItem);
+// The weighted hints about Ocarina of Time's checks that this game's Gossip Stones share.
+std::vector<std::pair<uint32_t, std::string>> FleetRando_ListGossipHints();
 #define FLEET_HIDDEN_SEED_GENERATION "Fleet.SeedGeneration"
 #define FLEET_HIDDEN_SEED_HEALTH "Fleet.SeedHealth"
 #define FLEET_HIDDEN_COMING_SOON "Fleet.ComingSoon"

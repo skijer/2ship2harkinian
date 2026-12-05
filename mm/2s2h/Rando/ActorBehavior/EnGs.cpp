@@ -2,6 +2,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "2s2h/ShipUtils.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
+#include "2s2h/Fleet/FleetRando.h"
 
 #include <vector>
 
@@ -94,7 +95,8 @@ s32 GetNormalizedCost() {
     return MAX(10, MIN(250, 10 + (obtainedChecks * (250 - 10)) / (maxChecks)));
 }
 
-RandoCheckId GetRandomCheck(bool repeatableOnlyObtained = false) {
+// With foreignHint the draw may land on an Ocarina of Time check instead: its text is set and no check is returned.
+RandoCheckId GetRandomCheck(bool repeatableOnlyObtained = false, std::string* foreignHint = nullptr) {
     Player* player = GET_PLAYER(gPlayState);
     if (player->talkActor == nullptr || player->talkActor->id != ACTOR_EN_GS) {
         return RC_UNKNOWN;
@@ -122,7 +124,15 @@ RandoCheckId GetRandomCheck(bool repeatableOnlyObtained = false) {
         weightedChecks.push_back({ randoCheckId, totalWeight });
     }
 
-    if (weightedChecks.empty()) {
+    const u32 nativeWeight = totalWeight;
+    std::vector<std::pair<uint32_t, std::string>> foreignHints;
+    if (foreignHint != nullptr) {
+        foreignHints = FleetRando_ListGossipHints();
+    }
+    for (const auto& [weight, text] : foreignHints) {
+        totalWeight += 100 * weight;
+    }
+    if (totalWeight == 0) {
         return RC_UNKNOWN;
     }
 
@@ -134,6 +144,16 @@ RandoCheckId GetRandomCheck(bool repeatableOnlyObtained = false) {
     }
 
     u32 roll = Ship_Random(0, totalWeight);
+    if (roll >= nativeWeight) {
+        u32 cumulativeWeight = nativeWeight;
+        for (const auto& [weight, text] : foreignHints) {
+            cumulativeWeight += 100 * weight;
+            if (roll < cumulativeWeight) {
+                *foreignHint = text;
+                return RC_UNKNOWN;
+            }
+        }
+    }
     for (auto& [checkId, cumWeight] : weightedChecks) {
         if (roll < cumWeight) {
             return checkId;
@@ -158,25 +178,24 @@ void Rando::ActorBehavior::InitEnGsBehavior() {
         auto entry = CustomMessage::LoadVanillaMessageTableEntry(*textId);
 
         if (RANDO_SAVE_OPTIONS[RO_HINTS_GOSSIP_STONES]) {
-            RandoCheckId randoCheckId = GetRandomCheck();
-            if (randoCheckId == RC_UNKNOWN) {
+            std::string foreignHint;
+            RandoCheckId randoCheckId = GetRandomCheck(false, &foreignHint);
+            if (randoCheckId == RC_UNKNOWN && foreignHint.empty()) {
                 return;
             }
 
             entry.autoFormat = false;
-            auto& saveCheck = RANDO_SAVE_CHECKS[randoCheckId];
-
-            bool showExact = false;
-            if (rcToWeight.contains(randoCheckId)) {
-                showExact = true;
+            if (!foreignHint.empty()) {
+                entry.msg = "They say %g" + foreignHint + "%w.";
+            } else {
+                auto& saveCheck = RANDO_SAVE_CHECKS[randoCheckId];
+                const bool showExact = rcToWeight.contains(randoCheckId);
+                entry.msg = "They say %g{{item}}%w is hidden %y{{location}}%w.";
+                CustomMessage::Replace(&entry.msg, "{{item}}",
+                                       Rando::StaticData::GetItemName(saveCheck.randoItemId, true, randoCheckId));
+                CustomMessage::Replace(&entry.msg, "{{location}}",
+                                       Rando::StaticData::GetLocationNameForHint(randoCheckId, showExact));
             }
-
-            entry.msg = "They say %g{{item}}%w is hidden %y{{location}}%w.";
-
-            CustomMessage::Replace(&entry.msg, "{{item}}",
-                                   Rando::StaticData::GetItemName(saveCheck.randoItemId, true, randoCheckId));
-            CustomMessage::Replace(&entry.msg, "{{location}}",
-                                   Rando::StaticData::GetLocationNameForHint(randoCheckId, showExact));
 
             // Replace colors before line break calculation
             CustomMessage::ReplaceColorChars(&entry.msg);

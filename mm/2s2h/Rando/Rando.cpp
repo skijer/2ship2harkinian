@@ -1,4 +1,5 @@
 #include "Rando.h"
+#include "2s2h/Fleet/FleetRando.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "Rando/ActorBehavior/ActorBehavior.h"
 #include "Rando/MiscBehavior/MiscBehavior.h"
@@ -39,6 +40,12 @@ RandoCheckId Rando::FindItemPlacement(RandoItemId randoItemId) {
     }
 
     return RC_UNKNOWN;
+}
+
+std::string Rando::GetItemLocationHint(RandoItemId randoItemId) {
+    const RandoCheckId check = FindItemPlacement(randoItemId);
+    const std::string elsewhere = check == RC_UNKNOWN ? FleetRando_FindItemLocation(randoItemId) : "";
+    return elsewhere.empty() ? Rando::StaticData::GetLocationNameForHint(check, false) : elsewhere;
 }
 
 std::vector<RandoCheckId> Rando::FindMultiItemPlacement(RandoItemId randoItemId) {

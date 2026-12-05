@@ -317,15 +317,20 @@ void EnemySouls_OnEnemyRegistered(const S2HActorDefinition* definition, S2HCusto
 }
 
 // Souls a mod registered itself join the same way: their own poolCount is not needed.
-void EnemySouls_AddToPool(const RandoSaveInfo& save, std::vector<RandoItemId>& itemPool) {
+void EnemySouls_AddToPool(const RandoSaveInfo& save, std::vector<RandoItemId>& itemPool,
+                          std::vector<RandoItemId>& extraCopies) {
     for (const auto& [soulKey, index] : sSoulsBySoulKey) {
         const bool isBoss = sSouls[index].category == S2H_ENEMY_CATEGORY_BOSS;
         const RandoOptionId option = isBoss ? RO_SHUFFLE_BOSS_SOULS : RO_SHUFFLE_ENEMY_SOULS;
         const RandoItemId soulItem = (RandoItemId)GetCustomEnemySoulItem(soulKey.c_str());
         const bool isShuffled = save.randoSaveOptions[option] == RO_GENERIC_YES && soulItem != 0 &&
                                 EnemyRandomizer::IsSoulInPool(soulKey.c_str());
-        if (isShuffled && std::find(itemPool.begin(), itemPool.end(), soulItem) == itemPool.end()) {
-            itemPool.push_back(soulItem);
+        if (!isShuffled || std::find(itemPool.begin(), itemPool.end(), soulItem) != itemPool.end()) {
+            continue;
+        }
+        itemPool.push_back(soulItem);
+        if (save.randoSaveOptions[RO_PLENTIFUL_ITEMS] == RO_ITEM_POOL_PLENTIFUL) {
+            extraCopies.push_back(soulItem);
         }
     }
 }

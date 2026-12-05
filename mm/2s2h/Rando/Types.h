@@ -3403,6 +3403,13 @@ typedef enum {
     RO_DUNGEON_ITEM_OVERWORLD,
 } RandoOptionDungeonItemPlacement;
 
+// RO_PLENTIFUL_ITEMS holds these: Plentiful keeps the value it had as a checkbox.
+typedef enum {
+    RO_ITEM_POOL_BALANCED,
+    RO_ITEM_POOL_PLENTIFUL,
+    RO_ITEM_POOL_SCARCE,
+} RandoOptionItemPool;
+
 typedef enum {
     RO_MAJORA_SOUL_START_WITH,
     RO_MAJORA_SOUL_ANY_DUNGEON,

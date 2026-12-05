@@ -6,6 +6,7 @@
 #include "global.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ModApi/CustomItemRegistry/CustomItemRegistry.h"
+#include "2s2h/ModApi/Forms/FormRegistry.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -1688,7 +1689,7 @@ u8 Player_GetStrength(void) {
 PlayerMask Player_GetMask(PlayState* play) {
     Player* player = GET_PLAYER(play);
 
-    return player->currentMask;
+    return player->currentMask != PLAYER_MASK_NONE ? player->currentMask : FormRegistry_GetWornMask();
 }
 
 // Unused

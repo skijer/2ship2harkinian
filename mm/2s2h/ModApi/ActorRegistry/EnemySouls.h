@@ -14,7 +14,8 @@ struct Actor;
 
 // Fills the enemy's soul category and drop check, creating the soul item and drop check the definition asks for.
 void EnemySouls_OnEnemyRegistered(const S2HActorDefinition* definition, S2HCustomEnemy& enemy);
-void EnemySouls_AddToPool(const RandoSaveInfo& save, std::vector<RandoItemId>& itemPool);
+void EnemySouls_AddToPool(const RandoSaveInfo& save, std::vector<RandoItemId>& itemPool,
+                          std::vector<RandoItemId>& extraCopies);
 bool EnemySouls_HasBosses();
 bool EnemySouls_IsBossWithoutSoul(int16_t actorId);
 // Clears or restores the boss's targetability; true while it must not update.

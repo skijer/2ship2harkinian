@@ -300,14 +300,21 @@ void ApplyButtonIcon(uint8_t heldButton, uint8_t segmentIndex, bool* should) {
     *should = false;
 }
 
-void PutAwayHeldItem(PlayState* play, Player* player) {
+bool ReleaseHeldItem(PlayState* play, Player* player) {
     if (sHeldItem.empty()) {
-        return;
+        return false;
     }
     const S2HCustomItemDefinition* definition = FindDefinition(sHeldItem);
     sHeldItem.clear();
     if (definition != nullptr && definition->putAway != nullptr && player != nullptr) {
         definition->putAway(reinterpret_cast<struct Player*>(player), reinterpret_cast<struct PlayState*>(play));
+    }
+    return true;
+}
+
+void PutAwayHeldItem(PlayState* play, Player* player) {
+    if (!ReleaseHeldItem(play, player)) {
+        return;
     }
     if (play == nullptr || player == nullptr || player->heldItemAction != PLAYER_IA_CUSTOM) {
         return;
@@ -912,13 +919,16 @@ const S2HCustomItemDefinition* CustomItemRegistry_FindReplacement(uint16_t vanil
     return replacement == sReplacements.end() ? nullptr : &replacement->second->definition;
 }
 
+// Custom items share the vanilla form-restriction VB, so whatever lifts it for vanilla items lifts it here too.
 bool CustomItemRegistry_IsFormAllowed(const char* key) {
     const S2HCustomItemDefinition* definition = CustomItemRegistry_Find(key);
     if (definition == nullptr) {
         return false;
     }
-    return CustomItemRegistry_IsFormInMask(definition->formMask) &&
-           FormRegistry_IsCurrentFormIn(definition->allowedForms, definition->allowedFormCount);
+    const bool isFormListed = CustomItemRegistry_IsFormInMask(definition->formMask) &&
+                              FormRegistry_IsCurrentFormIn(definition->allowedForms, definition->allowedFormCount);
+    ItemId item = ITEM_CUSTOM;
+    return !GameInteractor_Should(VB_ITEM_BE_RESTRICTED, !isFormListed, &item);
 }
 
 bool CustomItemRegistry_IsFormInMask(uint8_t formMask) {
@@ -1253,9 +1263,11 @@ uint8_t CustomItemRegistry_GetActiveModelGroup(void) {
     return definition->modelGroup;
 }
 
+// Link is already taking out the custom item here: resetting his item action to NONE, as a full put-away does,
+// would have the stalled-item check put the new item straight away again.
 void CustomItemRegistry_InitHeld(PlayState* play, Player* player) {
     if (sHeldItem != sActiveItem) {
-        PutAwayHeldItem(play, player);
+        ReleaseHeldItem(play, player);
     }
     sHeldItem = sActiveItem;
     sHeldUpdateFrame = play->state.frames;

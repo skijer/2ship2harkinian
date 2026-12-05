@@ -102,11 +102,17 @@ void DummyPlayer_Init(Actor* actor, PlayState* play) {
     player->cylinder.dim.radius = 30;
     player->actor.colChkInfo.damageTable = &DummyPlayerDamageTable;
 
-    if (!Anchor::IsGlobalRoom()) {
-        NameTag_RegisterForActorWithOptions(
-            actor, client.name.c_str(),
-            { .yOffset = 30, .textColor = { client.color.r, client.color.g, client.color.b, 255 } });
+    DummyPlayer_RefreshNameTag(actor, client);
+}
+
+void DummyPlayer_RefreshNameTag(Actor* actor, const AnchorClient& client) {
+    NameTag_RemoveAllForActor(actor);
+    if (Anchor::IsGlobalRoom() || !CVarGetInteger(Anchor::SHOW_PLAYER_NAMES_CVAR, 1)) {
+        return;
     }
+    NameTag_RegisterForActorWithOptions(
+        actor, client.name.c_str(),
+        { .yOffset = 30, .textColor = { client.color.r, client.color.g, client.color.b, 255 } });
 }
 
 void DummyPlayer_Update(Actor* actor, PlayState* play) {

@@ -64,6 +64,7 @@ void Rando::GiveItem(RandoItemId randoItemId) {
         RandoItems_Give(randoItemId);
         return;
     }
+    RandoItems_OwnNativeTwin(randoItemId);
 
     switch (randoItemId) {
         case RI_CLOCK_TOWN_STRAY_FAIRY:

@@ -102,6 +102,14 @@ void AnchorFormMenu(WidgetInfo& info) {
 
     ImGui::EndDisabled();
 
+    if (UIWidgets::CVarCheckbox("Show Player Names", Anchor::SHOW_PLAYER_NAMES_CVAR,
+                                UIWidgets::CheckboxOptions()
+                                    .DefaultValue(true)
+                                    .Tooltip("Name tags above other players' heads. Hidden in the Global Room.")
+                                    .Color(THEME_COLOR))) {
+        anchor->RefreshPlayerNameTags();
+    }
+
     ImGui::Spacing();
 
     ImGui::BeginDisabled(!isFormValid);

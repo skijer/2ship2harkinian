@@ -62,6 +62,12 @@ std::unordered_map<int32_t, const char*> dungeonItemPlacementOptions = {
     { RO_DUNGEON_ITEM_ANY_DUNGEON, "Any Dungeon" }, { RO_DUNGEON_ITEM_OVERWORLD, "Overworld" },
 };
 
+std::unordered_map<int32_t, const char*> itemPoolOptions = {
+    { RO_ITEM_POOL_BALANCED, "Balanced" },
+    { RO_ITEM_POOL_PLENTIFUL, "Plentiful" },
+    { RO_ITEM_POOL_SCARCE, "Scarce" },
+};
+
 std::unordered_map<int32_t, const char*> majoraSoulOptions = {
     { RO_MAJORA_SOUL_START_WITH, "Start With" },   { RO_MAJORA_SOUL_ANY_DUNGEON, "Any Dungeon" },
     { RO_MAJORA_SOUL_OVERWORLD, "Overworld" },     { RO_MAJORA_SOUL_ANYWHERE, "Anywhere" },
@@ -669,7 +675,7 @@ static void DrawLogicCombobox() {
         "- Deku Mask, Zora Mask, Sonata, and Bossa Nova cannot be placed in their respective Temples or on "
         "the Moon.\n\n"
         "Vanilla - The items are not shuffled.\n"
-        "Not compatible with settings that add items to the pool, like Boss Souls or Plentiful Items.");
+        "Not compatible with settings that add items to the pool, like Boss Souls or a Plentiful pool.");
 }
 
 static void DrawDungeonAccessRow() {
@@ -1035,11 +1041,6 @@ static const ItemPoolRow ITEM_POOL_ROWS[] = {
       "Players can only access time periods they've obtained. Attempting to "
       "access unowned time redirects to the next owned half-day.",
       Rando::ClockItems::HALF_COUNT },
-    { "Plentiful Items", RO_PLENTIFUL_ITEMS,
-      "Major items, masks, and keys will have an extra copy added to the item pool. \n"
-      "Lesser items, stray fairies, and skulltula tokens will have a chance for an "
-      "extra copy to be added to the item pool.",
-      0 },
 };
 
 static void DrawItemPoolRow(WidgetInfo& info) {
@@ -1073,6 +1074,22 @@ static const char* MAJORA_SOUL_HELP =
     "- Tokens: Obtain the specified amount of Gold Skulltula tokens.\n"
     "- Triforce Pieces: Obtain the specified amount of Triforce Pieces (requires Triforce Hunt).\n\n"
     "Spiritual Stones and Medallions only exist with their mods installed.";
+
+static void DrawItemPoolModeRow() {
+    if (IsDrawnByFleet(RO_PLENTIFUL_ITEMS)) {
+        return;
+    }
+    UIWidgets::ComboboxOptions options;
+    options.disabled = IncompatibleWithLogicSetting(RO_PLENTIFUL_ITEMS);
+    options.disabledTooltip = "Incompatible with current Logic Setting";
+    UIWidgets::CVarCombobox(
+        "Item Pool", Rando::StaticData::Options[RO_PLENTIFUL_ITEMS].cvar, &itemPoolOptions,
+        options.Tooltip("Balanced - One copy of each item, and one per level of a progressive item.\n\n"
+                     "Plentiful - One extra copy of each item, where there is room. Songs, health, maps and items "
+                     "with a chosen amount get none.\n\n"
+                     "Scarce - Progressive weapons and capacities never reach their last level, Double Defense is "
+                     "gone and health stops at 12 hearts."));
+}
 
 static void DrawMajoraSoulRow() {
     if (IsDrawnByFleet(RO_SHUFFLE_MAJORA_SOUL)) {
@@ -2077,7 +2094,7 @@ static void RegisterItemPoolRows(WidgetPath& path) {
            [](WidgetInfo& info) { DrawStrayFairiesInPoolRow(); });
     AddSectionEnd(path, "Dungeon Items");
     AddSection(path, "Pool Modifiers");
-    AddItemPoolRow(path, "Plentiful Items");
+    AddRow(path, "Item Pool", OptionCvar(RO_PLENTIFUL_ITEMS), [](WidgetInfo& info) { DrawItemPoolModeRow(); });
     AddRow(path, "Traps", OptionCvar(RO_SHUFFLE_TRAPS), [](WidgetInfo& info) { DrawTrapsRow(); });
     AddRow(path, "Trap Amount", OptionCvar(RO_TRAP_AMOUNT), [](WidgetInfo& info) { DrawTrapAmountRow(); });
     AddRow(path, "Trap Behavior", "gRando.TrapItems", [](WidgetInfo& info) { DrawTrapBehaviorRow(); });

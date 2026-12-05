@@ -70,6 +70,10 @@ typedef struct {
     Vec3f transformGlowOffset;
     float transformGlowScale;
     bool isAdult;
+    // The vanilla PlayerMask NPCs see while the form is worn (Player_GetMask); PLAYER_MASK_NONE for none.
+    uint8_t wornMask;
+    // The OCARINA_INSTRUMENT_* the player's own notes and song fanfare sound with; 0 keeps the ocarina.
+    uint8_t ocarinaInstrument;
 } S2HFormDefinition;
 
 #define S2H_FORM_DEFINITION_MIN_SIZE (offsetof(S2HFormDefinition, draw) + sizeof(((S2HFormDefinition*)0)->draw))
@@ -94,6 +98,8 @@ bool FormRegistry_IsSuspended(void);
 const char* FormRegistry_GetCurrentKey(void);
 const char* FormRegistry_GetNativeKey(uint8_t playerForm);
 bool FormRegistry_IsCurrentFormIn(const char* const* formKeys, uint32_t formKeyCount);
+uint8_t FormRegistry_GetWornMask(void);
+uint8_t FormRegistry_GetOcarinaInstrument(void);
 bool FormRegistry_IsCurrentFormAdult(void);
 
 float FormRegistry_ResolveHeight(Player* player, float height);

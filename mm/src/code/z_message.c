@@ -14,6 +14,7 @@
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/Fleet/FleetForeignItems.h"
 #include "2s2h/ModApi/OcarinaSongs/OcarinaSongRegistry.h"
+#include "2s2h/ModApi/Forms/FormRegistry.h"
 #include "assets/archives/icon_item_24_static/icon_item_24_static_yar.h"
 #include "assets/interface/message_static/message_static.h"
 #include "assets/interface/message_texture_static/message_texture_static.h"
@@ -4435,6 +4436,25 @@ u8 sPlayerFormOcarinaInstruments[] = {
     OCARINA_INSTRUMENT_DEKU_PIPES,
 };
 
+// The fanfare's melody voice for each OCARINA_INSTRUMENT_* (Sequence_0's own lookup table, indexed id - 1).
+static const u8 sOcarinaInstrumentFanfareVoices[] = {
+    0x34, 0x55, 0x52, 0x59, 0x78, 0x56, 0x5C, 0x5D, 0x5E, 0x6B, 0x5E, 0x71, 0x73, 0x74, 0x60, 0x5D,
+};
+
+// The instrument the player's own notes sound with: a worn custom form's, else the transformation's.
+static u8 Message_GetPlayerOcarinaInstrument(void) {
+    u8 formInstrument = FormRegistry_GetOcarinaInstrument();
+    return formInstrument != OCARINA_INSTRUMENT_OFF ? formInstrument : sPlayerFormOcarinaInstruments[CUR_FORM];
+}
+
+static u8 Message_GetPlayerFanfareVoice(void) {
+    u8 formInstrument = FormRegistry_GetOcarinaInstrument();
+    if (formInstrument == OCARINA_INSTRUMENT_OFF || formInstrument > ARRAY_COUNT(sOcarinaInstrumentFanfareVoices)) {
+        return (u8)sOcarinaSongFanfareIoData[CUR_FORM];
+    }
+    return sOcarinaInstrumentFanfareVoices[formInstrument - 1];
+}
+
 s16 D_801D03A8[TEXTBOX_TYPE_MAX] = {
     0x3B, // TEXTBOX_TYPE_0
     0x3B, // TEXTBOX_TYPE_1
@@ -4587,12 +4607,12 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                             if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_52_10)) {
                                 AudioOcarina_StartDefault(msgCtx->ocarinaAvailableSongs | 0xC0000000);
                             } else if (CHECK_EVENTINF(EVENTINF_31)) {
-                                AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                                AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                                 AudioOcarina_StartDefault(0x80800000);
                             } else {
                                 AudioOcarina_StartAtSongStartingPos((msgCtx->ocarinaAvailableSongs + 0x80000) |
                                                                     0xC0000000);
-                                AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                                AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                             }
                         } else {
                             AudioOcarina_StartDefault(msgCtx->ocarinaAvailableSongs);
@@ -4604,7 +4624,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                     if (CHECK_EVENTINF(EVENTINF_24)) {
                         AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEKU_TRUMPET);
                     } else if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_41_20)) {
-                        AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                        AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                         //! FAKE:
                         (void)CUR_FORM;
                         if (gSaveContext.save.playerForm == 4) {}
@@ -4615,14 +4635,14 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                     msgCtx->stateTimer = 20;
                     msgCtx->msgMode = MSGMODE_19;
                 } else if (msgCtx->msgMode == MSGMODE_32) {
-                    AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                    AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                     AudioOcarina_StartDefault(0x80800000);
                     msgCtx->msgMode = MSGMODE_33;
                 } else { // MSGMODE_SONG_PROMPT_STARTING
                     if (CHECK_EVENTINF(EVENTINF_24)) {
                         AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEKU_TRUMPET);
                     } else {
-                        AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                        AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                     }
 
                     if ((msgCtx->ocarinaAction == OCARINA_ACTION_PROMPT_EVAN_PART1_SECOND_HALF) ||
@@ -4752,7 +4772,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                         msgCtx->msgMode = MSGMODE_OCARINA_FAIL;
                     } else {
                         AudioOcarina_SetSongStartingPos();
-                        AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                        AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                         AudioOcarina_StartAtSongStartingPos((msgCtx->ocarinaAvailableSongs + 0x80000) | 0xC0000000);
                     }
                 }
@@ -4859,16 +4879,16 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
 
                 if ((msgCtx->ocarinaAction >= OCARINA_ACTION_PROMPT_WIND_FISH_HUMAN) &&
                     (msgCtx->ocarinaAction <= OCARINA_ACTION_PROMPT_WIND_FISH_DEKU)) {
-                    AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                    AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                     AudioOcarina_SetPlaybackSong(msgCtx->ocarinaAction - OCARINA_ACTION_SCARECROW_LONG_RECORDING, 1);
                 } else {
-                    AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                    AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                     AudioOcarina_SetPlaybackSong((u8)msgCtx->songPlayed + 1, 1);
                     if (OcarinaSongRegistry_IsRegistered(msgCtx->songPlayed)) {
-                        OcarinaSongRegistry_PlayFanfare(msgCtx->songPlayed, (u8)sOcarinaSongFanfareIoData[CUR_FORM]);
+                        OcarinaSongRegistry_PlayFanfare(msgCtx->songPlayed, Message_GetPlayerFanfareVoice());
                     } else if (msgCtx->songPlayed != OCARINA_SONG_SCARECROW_SPAWN) {
                         Audio_PlayFanfareWithPlayerIOPort7((u16)sOcarinaSongFanfares[msgCtx->songPlayed],
-                                                           (u8)sOcarinaSongFanfareIoData[CUR_FORM]);
+                                                           Message_GetPlayerFanfareVoice());
                         AudioSfx_MuteBanks(0x20);
                     }
                 }
@@ -5139,7 +5159,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
 
             case MSGMODE_SCARECROW_SPAWN_RECORDING_START:
                 AudioOcarina_SetRecordingState(OCARINA_RECORD_SCARECROW_SPAWN);
-                AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                AudioOcarina_SetInstrument(Message_GetPlayerOcarinaInstrument());
                 msgCtx->msgMode = MSGMODE_SCARECROW_SPAWN_RECORDING_ONGOING;
                 Message_DrawText(play, &gfx);
                 break;
