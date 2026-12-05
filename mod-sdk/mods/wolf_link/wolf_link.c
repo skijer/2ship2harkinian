@@ -1123,7 +1123,7 @@ static WolfInput ReadInput(Player* player, PlayState* play) {
     f32 y = input->rel.stick_y;
 
     in.stickMag = MIN(sqrtf(SQ(x) + SQ(y)), STICK_MAX);
-    in.stickWorldYaw = (s16)(Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + Math_Atan2S(y, -x));
+    in.stickWorldYaw = (s16)(Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + Math_Atan2S_XY(y, -x));
     in.blocked = (player->stateFlags1 & BLOCKING_STATE1) != 0 || player->csAction != PLAYER_CSACTION_NONE;
     in.aPress = !in.blocked && CHECK_BTN_ALL(input->press.button, BTN_A);
     in.bPress = !in.blocked && CHECK_BTN_ALL(input->press.button, BTN_B);

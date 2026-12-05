@@ -256,6 +256,7 @@ static const GoldenItem sGoldenItems[] = {
 static void RegisterGoldenItem(const GoldenItem* item) {
     const S2HCustomItemRandomizer pool = {
         .structSize = sizeof(S2HCustomItemRandomizer),
+        .flags = S2H_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY,
         .type = S2H_CUSTOM_ITEM_TYPE_ITEM,
         .poolCount = 0,
         .logicKey = item->key,

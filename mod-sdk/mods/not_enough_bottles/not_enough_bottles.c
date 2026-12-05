@@ -872,15 +872,20 @@ static void ForeignPauseIcon(PlayState* play, s32 slot, s32 item, Vtx* vertices)
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static void SilenceNetSwing(Player* player) {
+    for (int i = 0; i < ARRAY_COUNT(player->meleeWeaponQuads); ++i) {
+        player->meleeWeaponQuads[i].base.atFlags &= ~AT_ON;
+    }
+}
+
 static void CloseFrame(void) {
     sAcquiredBottle = NEB_NONE;
     GuardForeignVanilla();
     if (gPlayState && NetHeld()) {
         Player* player = GET_PLAYER(gPlayState);
-        for (int i = 0; i < ARRAY_COUNT(player->meleeWeaponQuads); ++i)
-            player->meleeWeaponQuads[i].base.atFlags &= ~AT_ON;
-        if (gPlayState->state.input[0].press.button & BTN_B)
-            sNetCaptureFrames = 12;
+        // The swing skips the upper action, and the host puts away an item whose upper action stops running.
+        Z64Items_KeepHeld(sApi);
+        SilenceNetSwing(player);
         if (player->meleeWeaponState != 0 || sNetCaptureFrames > 0)
             ResolveNetCatch(player, gPlayState);
         if (sNetCaptureFrames > 0)
@@ -1042,8 +1047,7 @@ static void ResolveNetCatch(Player* player, PlayState* play) {
 s32 Player_UpperAction_1(Player* player, PlayState* play);
 static int32_t HoldNet(Player* player, PlayState* play) {
     int result = Player_UpperAction_1(player, play);
-    for (int i = 0; i < ARRAY_COUNT(player->meleeWeaponQuads); ++i)
-        player->meleeWeaponQuads[i].base.atFlags &= ~AT_ON;
+    SilenceNetSwing(player);
     if (player->meleeWeaponState) {
         if (!sIsCatchResolved) {
             sIsCatchResolved = true;
@@ -1127,6 +1131,13 @@ static void TakeOutNet(PlayState* play, Player* player) {
     sCatchMessage = NULL;
 }
 
+static void PutNetAway(Player* player, PlayState* play) {
+    sNetCaptureFrames = 0;
+    for (int i = 0; i < ARRAY_COUNT(player->meleeWeaponQuads); ++i) {
+        player->meleeWeaponQuads[i].base.atFlags |= AT_ON;
+    }
+}
+
 static void DrawNetGetItem(PlayState* play, GetItemEntry* getItemEntry) {
     OPEN_DISPS(play->state.gfxCtx);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
@@ -1144,7 +1155,7 @@ static const SOHCustomItemRandomizer sNetRandomizer = {
     sizeof(SOHCustomItemRandomizer), 0, SOH_CUSTOM_ITEM_TYPE_ITEM, 0, 1, NEB_NET_KEY, NEB_NET_KEY, "",
 };
 static const SOHCustomItemRandomizer sBottomlessRandomizer = {
-    sizeof(SOHCustomItemRandomizer), 0, SOH_CUSTOM_ITEM_TYPE_ITEM, 0, 1, NEB_BOTTOMLESS_KEY, NEB_BOTTOMLESS_KEY, "",
+    sizeof(SOHCustomItemRandomizer), SOH_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY, SOH_CUSTOM_ITEM_TYPE_ITEM, 0, 1, NEB_BOTTOMLESS_KEY, NEB_BOTTOMLESS_KEY, "",
 };
 
 static bool sRemoteVisualReady;
@@ -1279,7 +1290,7 @@ static bool RegisterNet(void) {
     Z64Items_SetPauseText(&net, "%rNet&%wSwing it with %y\xB2%w to catch something&into an empty bottle.");
     Z64Items_SetAction(&net, TakeOutNet, HoldNet);
     Z64Items_SetMeleeWeapon(&net, 2);
-    Z64Items_SetHeldCallbacks(&net, SwingNetRequest, NULL, NULL);
+    Z64Items_SetHeldCallbacks(&net, SwingNetRequest, PutNetAway, NULL);
     net.modelGroup = PLAYER_MODELGROUP_SWORD_AND_SHIELD;
     net.getItemEntry.drawFunc = DrawNetGetItem;
     Z64Items_SetLogic(&net, &sNetRandomizer);

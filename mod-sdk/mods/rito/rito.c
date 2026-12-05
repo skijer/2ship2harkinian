@@ -1130,7 +1130,7 @@ static void LooseVolley(PlayState* play, Player* player) {
 static bool MoveWhileAiming(PlayState* play, Player* player, bool isAdvancing) {
     Input* input = &play->state.input[0];
     f32 stickMagnitude = sqrtf(SQ((f32)input->rel.stick_x) + SQ((f32)input->rel.stick_y));
-    s16 stickAngle = Math_Atan2S(input->rel.stick_y, -input->rel.stick_x);
+    s16 stickAngle = Math_Atan2S_XY(input->rel.stick_y, -input->rel.stick_x);
 
     player->speedXZ = isAdvancing ? BOW_MOVE_SPEED : 0.0f;
     if (stickMagnitude < BOW_MOVE_DEADZONE) {
@@ -1481,21 +1481,27 @@ static void NoteStruck(void) {
     sLastNote = note;
 }
 
+// MM has no okarina_end: it puts the ocarina away by playing okarina_start backwards.
 static bool SwapOcarinaClip(PlayState* play, Player* player) {
     PlayerAnimationHeader* raise = GetClip(CLIP_HARP_RAISE);
 
-    if (IsPlayingOcarinaClip(player, "okarina_start")) {
-        PlayClip(play, player, CLIP_HARP_RAISE, ANIMMODE_ONCE, -6.0f);
-        sHarpPhase = HARP_RAISING;
-        return true;
+    if (!IsPlayingOcarinaClip(player, "okarina_start")) {
+        return false;
     }
-    if (IsPlayingOcarinaClip(player, "okarina_end")) {
+    if (player->skelAnime.playSpeed < 0.0f) {
         PlayerAnimation_Change(play, &player->skelAnime, raise, -1.0f, Animation_GetLastFrame(raise), 0.0f,
                                ANIMMODE_ONCE, -6.0f);
         sHarpPhase = HARP_LOWERING;
         return true;
     }
-    return false;
+    PlayClip(play, player, CLIP_HARP_RAISE, ANIMMODE_ONCE, -6.0f);
+    sHarpPhase = HARP_RAISING;
+    return true;
+}
+
+static bool IsHarpRaising(Player* player) {
+    return sHarpPhase == HARP_RAISING && IsPlaying(player, CLIP_HARP_RAISE) &&
+           player->skelAnime.curFrame < Animation_GetLastFrame(GetClip(CLIP_HARP_RAISE));
 }
 
 static void PoseHarp(PlayState* play, Player* player) {
@@ -1524,9 +1530,6 @@ static void UpdateHarp(PlayState* play, Player* player) {
     if (IsHoldingOcarina(player)) {
         sIsOcarinaOut = true;
     } else if (!isSessionOpen) {
-        if (sIsOcarinaOut) {
-            AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
-        }
         sIsOcarinaOut = false;
         sHarpPhase = HARP_IDLE;
     }
@@ -1534,13 +1537,10 @@ static void UpdateHarp(PlayState* play, Player* player) {
         SwapOcarinaClip(play, player)) {
         return;
     }
-    bool isRaising = sHarpPhase == HARP_RAISING && IsPlaying(player, CLIP_HARP_RAISE);
-    if (isRaising || sHarpPhase == HARP_LOWERING) {
+    if (IsHarpRaising(player) || sHarpPhase == HARP_LOWERING) {
         return;
     }
-    if (isSessionOpen) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_HARP);
-    }
+    // MM opens the staff only once the raise ends on its own clip or a loop plays: the looping pluck opens it.
     if (isSessionOpen || sHarpPhase == HARP_RAISING) {
         PoseHarp(play, player);
     }
@@ -1695,10 +1695,7 @@ static void ExitRito(PlayState* play, Player* player) {
     bool wasBusy = IsRitoBusy(player);
 
     ResetState(play);
-    if (sIsOcarinaOut) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
-        sIsOcarinaOut = false;
-    }
+    sIsOcarinaOut = false;
     player->actor.gravity = JUMP_GRAVITY;
     if (wasBusy) {
         func_8083B1A0(player, play);
@@ -1740,17 +1737,9 @@ static uint16_t ResolveRitoEquipment(int32_t equipType, uint16_t value) {
 }
 
 static bool IsAllowedCustomItem(const char* customKey) {
-    static const char* const sAllowed[] = {
-        "nei.keaton_form_mask", "nei.mask_kafei", "nei.garo_form_mask",   "nei.gerudo_form_mask",
-        "nei.rocs_feather",     "nei.rocs_cape",  "nei.progressive_rocs",
-    };
+    static const char* const sAllowed[] = { "nei.rocs_feather", "nei.rocs_cape", "nei.progressive_rocs" };
 
-    for (u32 i = 0; i < ARRAY_COUNT(sAllowed); i++) {
-        if (strcmp(customKey, sAllowed[i]) == 0) {
-            return true;
-        }
-    }
-    return false;
+    return Z64Items_IsKeyIn(customKey, sAllowed, ARRAY_COUNT(sAllowed));
 }
 
 static bool AllowsRitoItem(uint16_t item, const char* customKey) {
@@ -1785,6 +1774,7 @@ static void RegisterForm(void) {
     rito.resolveEquipment = ResolveRitoEquipment;
     rito.allowsButtonItem = AllowsRitoItem;
     rito.transformVoiceSfx = NA_SE_VO_LI_FALL_L;
+    rito.ocarinaInstrument = OCARINA_INSTRUMENT_HARP;
     rito.actions = sActions;
     rito.actionCount = ARRAY_COUNT(sActions);
     rito.onEnter = EnterRito;

@@ -168,8 +168,6 @@ static void PlayClip(PlayState* play, Player* player, ClipId clip, bool loop) {
 
 static void SilenceVanillaBlade(Player* player) {
     player->meleeWeaponState = 0;
-    player->meleeWeaponQuads[0].base.atFlags &= ~AT_ON;
-    player->meleeWeaponQuads[1].base.atFlags &= ~AT_ON;
 }
 
 static void SetImmunity(Player* player, bool enabled) {

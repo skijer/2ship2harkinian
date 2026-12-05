@@ -441,7 +441,7 @@ static s16 GetCrossFacing(PlayState* play, Player* player, Vec3f* slotPos) {
     s16 outward;
 
     GetCrossHub(player, &hub);
-    outward = Math_Atan2S(slotPos->z - hub.z, slotPos->x - hub.x);
+    outward = Math_Atan2S_XY(slotPos->z - hub.z, slotPos->x - hub.x);
     return IsCrossCharging(play) ? outward + GetCrossChargeYaw() : outward;
 }
 

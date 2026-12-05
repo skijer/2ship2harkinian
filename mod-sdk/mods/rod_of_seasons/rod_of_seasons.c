@@ -346,6 +346,11 @@ static bool IsStandingOnIce(PlayState* play, Player* player) {
     return player->actor.world.pos.y >= surface - SEASONS_ICE_FOOTING;
 }
 
+// Falling into a grotto hole puts Link under the ground, where water boxes still answer but no floor is left.
+static bool CanStandOnWater(CollisionPoly* floorPoly, const Vec3f* rayStart, f32 surface) {
+    return floorPoly != NULL && surface <= rayStart->y;
+}
+
 static void FreezeWaterUnderfoot(CollisionContext* colCtx, Vec3f* pos, Actor* actor, CollisionPoly** poly, s32* bgId,
                                  f32* floorY) {
     PlayState* play = gPlayState;
@@ -360,7 +365,8 @@ static void FreezeWaterUnderfoot(CollisionContext* colCtx, Vec3f* pos, Actor* ac
     if ((player->stateFlags1 & PLAYER_STATE1_8000000) || player->actor.velocity.y > 0.0f) {
         return;
     }
-    if (!WaterBox_GetSurface1(play, colCtx, pos->x, pos->z, &surface, &waterBox) || surface <= *floorY) {
+    if (!WaterBox_GetSurface1(play, colCtx, pos->x, pos->z, &surface, &waterBox) || surface <= *floorY ||
+        !CanStandOnWater(*poly, pos, surface)) {
         return;
     }
     *floorY = surface;

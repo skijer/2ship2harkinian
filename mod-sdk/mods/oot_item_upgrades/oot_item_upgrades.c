@@ -702,6 +702,8 @@ static int16_t VanillaStageGetItem(const Stage* stage) {
         return GI_HOOKSHOT;
     return GI_NONE;
 }
+// Each chain's levels, less the copies MM and oot_equipment already pool.
+static const u16 sAddedCopies[CH_COUNT] = { 1, 0, 1, 1, 2 };
 static SOHCustomItemRandomizer sPools[CH_COUNT];
 static const int32_t sPoolSources[CH_COUNT] = { RG_MEGATON_HAMMER, RG_KOKIRI_SWORD, RG_MASTER_SWORD, RG_BIGGORON_SWORD,
                                                 RG_PROGRESSIVE_HOOKSHOT };
@@ -757,9 +759,11 @@ static bool RegisterItems(void) {
     }
     for (int c = 0; c < CH_COUNT; c++) {
         sPools[c].structSize = sizeof(SOHCustomItemRandomizer);
-        sPools[c].flags = SOH_CUSTOM_ITEM_RANDO_ADVANCEMENT | SOH_CUSTOM_ITEM_RANDO_PROGRESSIVE;
+        // MM's own copies already get Plentiful's extra one.
+        sPools[c].flags = SOH_CUSTOM_ITEM_RANDO_ADVANCEMENT | SOH_CUSTOM_ITEM_RANDO_PROGRESSIVE |
+                          SOH_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY | SOH_CUSTOM_ITEM_RANDO_SCARCE_DROP;
         sPools[c].type = SOH_CUSTOM_ITEM_TYPE_ITEM;
-        sPools[c].poolCount = (c == CH_KOKIRI || c == CH_HOOK || c == CH_BGS) ? 2 : 1;
+        sPools[c].poolCount = sAddedCopies[c];
         sPools[c].progressionGroup = sChain[c];
 
         SOHCustomItemDefinition d = Z64Items_Define(sPickup[c], sStages[sStart[c]].icon, NULL);

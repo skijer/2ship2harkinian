@@ -2351,8 +2351,14 @@ static u16 ReadCondensedSlingLevel(const SaveContext* save) {
     return sBulletBagLevel == 4 ? 2 : (sBulletBagLevel > 0 ? 1 : 0);
 }
 
+static bool IsSlingInfiniteProgressive(void) {
+    return sApi->GetRandoOption(SLING_INFINITY_OPTION) == 1;
+}
+
+// The fourth copy is Plentiful's spare bag, unless the seed has an infinite one to give.
 static void ApplySlingLevel(SaveContext* save, u16 level) {
-    SetBulletBag(level == 5 ? 4 : MIN(level, 3));
+    const bool isInfinite = level == 5 || (level == 4 && IsSlingInfiniteProgressive());
+    SetBulletBag(isInfinite ? 4 : MIN(level, 3));
 }
 
 static void ApplyCondensedSlingLevel(SaveContext* save, u16 level) {
@@ -2370,6 +2376,8 @@ static void ResolveSlingshotPickup(Actor* actor, PlayState* play, S2HGetItemEntr
         held && actor == sSlingPickup ? sSlingPickupStage : sApi->GetNextProgressiveItem(*key, S2H_RANDO_INF_SAVE);
     if (next == NULL)
         return;
+    if (strcmp(next, "oot.bullet_bag_50_extra") == 0 && IsSlingInfiniteProgressive())
+        next = "oot.bullet_bag_infinite";
     const S2HCustomItemDefinition* stage = sApi->FindCustomItem(next);
     if (stage == NULL)
         return;
@@ -2731,9 +2739,10 @@ static void RegisterSlingshotProgression(void) {
     };
     static const S2HCustomItemRandomizer regularPool = {
         .structSize = sizeof(S2HCustomItemRandomizer),
-        .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE,
+        .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE |
+                 S2H_CUSTOM_ITEM_RANDO_SCARCE_DROP,
         .type = S2H_CUSTOM_ITEM_TYPE_ITEM,
-        .poolCount = 4,
+        .poolCount = 3,
         .progressionGroup = SLING_CHAIN,
         .poolCountOption = SLING_INFINITY_OPTION,
         .poolModeOption = SLING_INFINITY_OPTION,
@@ -2742,9 +2751,10 @@ static void RegisterSlingshotProgression(void) {
     };
     static const S2HCustomItemRandomizer condensedPool = {
         .structSize = sizeof(S2HCustomItemRandomizer),
-        .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE,
+        .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE |
+                 S2H_CUSTOM_ITEM_RANDO_SCARCE_DROP,
         .type = S2H_CUSTOM_ITEM_TYPE_ITEM,
-        .poolCount = 4,
+        .poolCount = 3,
         .progressionGroup = SLING_CONDENSED_CHAIN,
         .poolModeOption = SLING_INFINITY_OPTION,
         .poolModeValue = 2,

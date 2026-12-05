@@ -411,7 +411,7 @@ static void SpawnDust(PlayState* play, Vec3f* center, f32 minRadius, f32 maxRadi
 
 static void MeasureSlab(PlayState* play, Actor* slab) {
     s32 bgId = ((DynaPolyActor*)slab)->bgId;
-    if (sIsSandMeasured || bgId < 0 || bgId >= BG_ACTOR_MAX) {
+    if (sIsSandMeasured || bgId < 0 || bgId >= play->colCtx.dyna.bgActorMax) {
         return;
     }
     CollisionHeader* header = play->colCtx.dyna.bgActors[bgId].colHeader;

@@ -503,7 +503,7 @@ static bool HasJewelModels(void) {
 static bool RegisterStone(Stone stone) {
     S2HCustomItemDefinition jewel = Z64Items_Define(sStones[stone].key, sStones[stone].icon, sStones[stone].name);
     const S2HCustomItemRandomizer randomizer = {
-        sizeof(S2HCustomItemRandomizer), 0, S2H_CUSTOM_ITEM_TYPE_ITEM, 0, 1, sStones[stone].key, sStones[stone].key, "",
+        sizeof(S2HCustomItemRandomizer), S2H_CUSTOM_ITEM_RANDO_DUNGEON_REWARD, S2H_CUSTOM_ITEM_TYPE_ITEM, 0, 1, sStones[stone].key, sStones[stone].key, "",
     };
 
     if (sApi->HasResource(sOotStoneNames[stone])) {

@@ -16,6 +16,7 @@
 #include "overlays/actors/ovl_Obj_Syokudai/z_obj_syokudai.h"
 #include "overlays/actors/ovl_Obj_Iceblock/z_obj_iceblock.h"
 #include "objects/object_ice_block/object_ice_block.h"
+#include "objects/gameplay_keep/gameplay_keep.h"
 #include "z64rumble.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -33,17 +34,14 @@
 #define SLATE_TEXT_LENGTH 512
 #define SLATE_WHEEL_HOLD_FRAMES 8
 
-#define REMOTE_BOMB_INERT 200
-#define REMOTE_BOMB_TINT_R 95
-#define REMOTE_BOMB_TINT_G 220
-#define REMOTE_BOMB_TINT_B 235
 
 #define CRYONIS_DIST_MIN 90.0f
 #define CRYONIS_DIST_MAX 420.0f
 #define CRYONIS_DIST_START 170.0f
 #define CRYONIS_DIST_RATE 7.0f
 #define CRYONIS_HEIGHT_MUL 1.8f
-#define CRYONIS_WIDTH_MUL 0.6f
+// MM's ice block is 600 units wide where OoT's is 1200: double OoT's 0.6 so the pillar matches.
+#define CRYONIS_WIDTH_MUL 1.2f
 #define CRYONIS_SCALE 0.1f
 #define CRYONIS_DEPTH 200.0f
 #define CRYONIS_BREAK_SLACK 20.0f
@@ -141,6 +139,7 @@ static Actor* sRemoteBomb;
 static u32 sCastFrame;
 
 void func_8082F5FC(Player* player, Actor* actor);
+void func_808313F0(Player* player, PlayState* play);
 uint8_t ResourceMgr_FileExists(const char* resName);
 Gfx* ResourceMgr_LoadGfxByName(const char* path);
 void CollisionCheck_ApplyDamage(PlayState* play, CollisionCheckContext* colChkCtx, Collider* collider,
@@ -273,92 +272,7 @@ static bool RegisterRunePickups(void) {
     return true;
 }
 
-static void ForgetRemoteBomb(void) {
-    sRemoteBomb = NULL;
-}
-
-static bool LiftRemoteBomb(PlayState* play, Player* player) {
-    Actor* bomb;
-
-    if (player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) {
-        return false;
-    }
-    bomb = Actor_SpawnAsChild(&play->actorCtx, &player->actor, play, ACTOR_EN_BOM, player->actor.world.pos.x,
-                              player->actor.world.pos.y, player->actor.world.pos.z, BOMB_EXPLOSIVE_TYPE_BOMB,
-                              player->actor.shape.rot.y, 0, BOMB_TYPE_BODY);
-    if (bomb == NULL) {
-        return false;
-    }
-    ((EnBom*)bomb)->timer = REMOTE_BOMB_INERT;
-    // EnBom_Init leaves the bomb at scale 0 and only timer == 67 grows it, which a fuseless bomb never reaches.
-    Actor_SetScale(bomb, 0.01f);
-
-    func_8082F5FC(player, bomb);
-
-    sRemoteBomb = bomb;
-    return true;
-}
-
-static bool DetonateRemoteBomb(void) {
-    if (sRemoteBomb == NULL) {
-        return false;
-    }
-    ((EnBom*)sRemoteBomb)->timer = 1;
-    ForgetRemoteBomb();
-    return true;
-}
-
-static bool CastRemoteBomb(PlayState* play, Player* player) {
-    if (sRemoteBomb == NULL) {
-        return LiftRemoteBomb(play, player);
-    }
-    return DetonateRemoteBomb();
-}
-
-static void TintRemoteBomb(Actor* actor, PlayState* play, Color_RGBA8* grayscale) {
-    if (actor != sRemoteBomb) {
-        return;
-    }
-    grayscale->r = REMOTE_BOMB_TINT_R;
-    grayscale->g = REMOTE_BOMB_TINT_G;
-    grayscale->b = REMOTE_BOMB_TINT_B;
-    grayscale->a = 255;
-}
-
-static void HoldOntoRemoteBomb(bool* should, va_list args) {
-    Input* input = va_arg(args, Input*);
-
-    if (!*should || sRemoteBomb == NULL || input == NULL) {
-        return;
-    }
-    if (input->press.button & EquippedButtonMask()) {
-        *should = false;
-    }
-}
-
-static void RunRemoteBomb(PlayState* play, Player* player) {
-    if (sRemoteBomb == NULL) {
-        return;
-    }
-    if (sRemoteBomb->update == NULL) {
-        ForgetRemoteBomb();
-        return;
-    }
-    if (sRemoteBomb->params != BOMB_TYPE_BODY) {
-        ForgetRemoteBomb();
-        return;
-    }
-    ((EnBom*)sRemoteBomb)->timer = REMOTE_BOMB_INERT;
-    sRemoteBomb->colorFilterParams = 0;
-    Z64Items_KeepHeld(sApi);
-
-    if (play->state.frames == sCastFrame) {
-        return;
-    }
-    if (play->state.input[0].press.button & EquippedButtonMask()) {
-        DetonateRemoteBomb();
-    }
-}
+#include "remote_bomb.inc.c"
 
 typedef struct {
     Actor* pillar;
@@ -1040,6 +954,27 @@ static void MakePoly(CollisionPoly* poly, s32 ia, s32 ib, s32 ic) {
     poly->dist = (s32) - ((n.x * a.x) + (n.y * a.y) + (n.z * a.z));
 }
 
+// 2Ship grows bgActors at runtime: BG_ACTOR_MAX is only a sentinel there, bgActorMax is the real length.
+static CollisionHeader* FindBodyBg(PlayState* play, Actor* actor, s32* bgIdOut) {
+    if (play == NULL || actor == NULL) {
+        return NULL;
+    }
+    DynaCollisionContext* dyna = &play->colCtx.dyna;
+
+    for (s32 i = 0; i < dyna->bgActorMax; i++) {
+        BgActor* bg = &dyna->bgActors[i];
+
+        if (!(dyna->bgActorFlags[i] & BGACTOR_IN_USE) || (bg->actor != actor) || (bg->colHeader == NULL)) {
+            continue;
+        }
+        if (bgIdOut != NULL) {
+            *bgIdOut = i;
+        }
+        return bg->colHeader;
+    }
+    return NULL;
+}
+
 static s32 GetBodyProfile(Actor* actor, StasisRing* rings, StasisStack* stacks, s32* stackCount) {
     PlayState* play = gPlayState;
     f32 sx = fabsf(actor->scale.x);
@@ -1079,34 +1014,25 @@ static s32 GetBodyProfile(Actor* actor, StasisRing* rings, StasisStack* stacks, 
         return body->ringCount;
     }
 
-    if (play != NULL) {
-        for (s32 bg = 0; bg < BG_ACTOR_MAX; bg++) {
-            BgActor* bgActor = &play->colCtx.dyna.bgActors[bg];
-            CollisionHeader* header = bgActor->colHeader;
+    CollisionHeader* header = FindBodyBg(play, actor, NULL);
 
-            if (!(play->colCtx.dyna.bgActorFlags[bg] & 1) || (bgActor->actor != actor) || (header == NULL)) {
-                continue;
-            }
-            f32 rx = (f32)(header->maxBounds.x - header->minBounds.x) * 0.5f * sx;
-            f32 rz = (f32)(header->maxBounds.z - header->minBounds.z) * 0.5f * sx;
+    if (header != NULL) {
+        f32 rx = (f32)(header->maxBounds.x - header->minBounds.x) * 0.5f * sx;
+        f32 rz = (f32)(header->maxBounds.z - header->minBounds.z) * 0.5f * sx;
 
-            rings[0].y = (s16)((f32)header->minBounds.y * sy);
-            rings[1].y = (s16)((f32)header->maxBounds.y * sy);
-            rings[0].radius = (s16)((rx > rz) ? rx : rz);
-            rings[1].radius = rings[0].radius;
-            if (rings[0].radius < 3) {
-                rings[0].radius = rings[1].radius = 3;
-            }
-            if (rings[1].y <= rings[0].y) {
-                rings[1].y = (s16)(rings[0].y + (rings[0].radius * 2));
-            }
-            stacks[0].first = 0;
-            stacks[0].count = 2;
-            stacks[0].capBottom = 1;
-            stacks[0].capTop = 1;
-            *stackCount = 1;
-            return 2;
+        rings[0].y = (s16)((f32)header->minBounds.y * sy);
+        rings[1].y = (s16)((f32)header->maxBounds.y * sy);
+        rings[0].radius = (s16)MAX(3.0f, (rx > rz) ? rx : rz);
+        rings[1].radius = rings[0].radius;
+        if (rings[1].y <= rings[0].y) {
+            rings[1].y = (s16)(rings[0].y + (rings[0].radius * 2));
         }
+        stacks[0].first = 0;
+        stacks[0].count = 2;
+        stacks[0].capBottom = 1;
+        stacks[0].capTop = 1;
+        *stackCount = 1;
+        return 2;
     }
 
     rings[0].y = 0;
@@ -1239,23 +1165,6 @@ static s32 BuildBodyCollision(PlayState* play, Actor* actor, u8 climbable) {
     SyncCarrier(actor);
 
     return DynaPoly_SetBgActor(play, &play->colCtx.dyna, &sStasisCarrier.actor, &sStasisHeader);
-}
-
-static CollisionHeader* FindBodyBg(PlayState* play, Actor* actor, s32* bgIdOut) {
-    if (play == NULL || actor == NULL) {
-        return NULL;
-    }
-    for (s32 i = 0; i < BG_ACTOR_MAX; i++) {
-        BgActor* bg = &play->colCtx.dyna.bgActors[i];
-
-        if ((bg->actor == actor) && (bg->colHeader != NULL)) {
-            if (bgIdOut != NULL) {
-                *bgIdOut = i;
-            }
-            return bg->colHeader;
-        }
-    }
-    return NULL;
 }
 
 static s32 ScanOwnColliders(Actor* actor, ColliderCylinder** out, s32 max) {
@@ -1861,28 +1770,19 @@ static u8 IsPressableSwitch(Actor* actor) {
 
 // An Obj_Switch's origin is not the top of its plate, so the top face is read from the registered header instead.
 static u8 DynaTopY(PlayState* play, Actor* actor, f32* outY) {
-    for (s32 bg = 0; bg < BG_ACTOR_MAX; bg++) {
-        BgActor* bgActor = &play->colCtx.dyna.bgActors[bg];
+    CollisionHeader* header = FindBodyBg(play, actor, NULL);
 
-        if (!(play->colCtx.dyna.bgActorFlags[bg] & 1) || (bgActor->actor != actor) || (bgActor->colHeader == NULL)) {
-            continue;
-        }
-        *outY = actor->world.pos.y + ((f32)bgActor->colHeader->maxBounds.y * actor->scale.y);
-        return 1;
+    if (header == NULL) {
+        return 0;
     }
-    return 0;
+    *outY = actor->world.pos.y + ((f32)header->maxBounds.y * actor->scale.y);
+    return 1;
 }
 
 static f32 BodyBottom(PlayState* play, Actor* actor) {
-    for (s32 bg = 0; bg < BG_ACTOR_MAX; bg++) {
-        BgActor* bgActor = &play->colCtx.dyna.bgActors[bg];
+    CollisionHeader* header = FindBodyBg(play, actor, NULL);
 
-        if (!(play->colCtx.dyna.bgActorFlags[bg] & 1) || (bgActor->actor != actor) || (bgActor->colHeader == NULL)) {
-            continue;
-        }
-        return (f32)bgActor->colHeader->minBounds.y * actor->scale.y;
-    }
-    return 0.0f;
+    return (header != NULL) ? (f32)header->minBounds.y * actor->scale.y : 0.0f;
 }
 
 static f32 TimeToFall(Actor* actor, f32 targetY) {
@@ -2988,6 +2888,7 @@ S2H_MOD_EXPORT void ModInit(void) {
         return;
     }
     GrantSlateLogic();
+    RegisterRemoteBomb();
     sApi->RegisterVB(VB_THROW_OR_PUT_DOWN_HELD_ITEM, HoldOntoRemoteBomb);
     sApi->RegisterVB(VB_CONSUME_EPONA_CARROT, MasterCycle_HideCarrots);
     if (S2H_MOD_API_HAS(sApi, PublishService)) {
@@ -3000,7 +2901,6 @@ S2H_MOD_EXPORT void ModInit(void) {
     S2H_REGISTER_HOOK(sApi, OnBgCheckResolveWallFlags, ResolveRuneWallFlags);
     S2H_REGISTER_HOOK(sApi, OnActorResolveGrayscale, TintFrozenBody);
     S2H_REGISTER_HOOK_FOR_ID(sApi, OnActorDrawEnd, ACTOR_PLAYER, DrawSlateInHand);
-    S2H_REGISTER_HOOK_FOR_ID(sApi, OnActorResolveGrayscale, ACTOR_EN_BOM, TintRemoteBomb);
     if (S2H_MOD_API_HAS(sApi, RegisterAudioMix)) {
         sApi->RegisterAudioMix(StasisSfx_Mix);
     }

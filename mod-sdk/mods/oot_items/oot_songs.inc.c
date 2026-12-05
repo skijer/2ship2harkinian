@@ -370,7 +370,7 @@ static void RegisterSongMelodies(void) {
 
 static void RegisterSong(const OotSong* song, u8 index) {
     const S2HCustomItemRandomizer randomizer = {
-        sizeof(S2HCustomItemRandomizer), 0, S2H_CUSTOM_ITEM_TYPE_ITEM, 0, 1, song->key, song->key, "",
+        sizeof(S2HCustomItemRandomizer), S2H_CUSTOM_ITEM_RANDO_SONG, S2H_CUSTOM_ITEM_TYPE_ITEM, 0, 1, song->key, song->key, "",
     };
     const char* icon = sApi->HasResource(song->icon) ? song->icon : song->fallbackIcon;
     S2HCustomItemDefinition item = Z64Items_Define(song->key, icon, song->name);

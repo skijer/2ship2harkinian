@@ -245,6 +245,14 @@ static void RegisterWithRole(const S2HCustomEquipDefinition* definition, const O
     }
 }
 
+static u32 GetPoolFlags(const OotPiece* piece) {
+    if (strcmp(piece->key, DEKU_SHIELD_KEY) == 0) {
+        return S2H_CUSTOM_ITEM_RANDO_SCARCE_DROP;
+    }
+    // The Great Fairy's Sword ends its chain and already gets Plentiful's extra copy.
+    return strcmp(piece->key, BIGGORON_SWORD_KEY) == 0 ? S2H_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY : 0;
+}
+
 static void RegisterPiece(const OotPiece* piece) {
     S2HCustomEquipDefinition definition = { 0 };
     definition.structSize = sizeof(definition);
@@ -262,9 +270,9 @@ static void RegisterPiece(const OotPiece* piece) {
     definition.meleeWeapon = piece->meleeWeapon;
     const S2HCustomItemRandomizer randomizer = {
         .structSize = sizeof(S2HCustomItemRandomizer),
-        .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT,
+        .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | GetPoolFlags(piece),
         .type = S2H_CUSTOM_ITEM_TYPE_EQUIP,
-        .poolCount = 1,
+        .poolCount = strcmp(piece->key, DEKU_SHIELD_KEY) == 0 ? 2 : 1,
         .logicKey = piece->key,
         .hintKey = piece->key,
     };

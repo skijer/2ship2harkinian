@@ -505,7 +505,7 @@ static void EnLynel_FlyProjectile(EnLynel* this, PlayState* play, LynelProjectil
     projectile->pos = next;
     projectile->travelled += Math3D_Vec3fMagnitude(&projectile->velocity);
     projectile->pitch =
-        Math_Atan2S(sqrtf(SQ(projectile->velocity.x) + SQ(projectile->velocity.z)), -projectile->velocity.y);
+        Math_Atan2S_XY(sqrtf(SQ(projectile->velocity.x) + SQ(projectile->velocity.z)), -projectile->velocity.y);
     if (isFireball && projectile->travelled >= LYNEL_FIREBALL_RANGE) {
         EnLynel_Detonate(play, projectile);
     }
@@ -1761,7 +1761,7 @@ static void EnLynel_DrawProjectile(PlayState* play, LynelProjectile* projectile)
     OPEN_DISPS(play->state.gfxCtx);
     Matrix_Translate(projectile->pos.x, projectile->pos.y, projectile->pos.z, MTXMODE_NEW);
     if (isArrow) {
-        s16 yaw = Math_Atan2S(projectile->velocity.z, projectile->velocity.x);
+        s16 yaw = Math_Atan2S_XY(projectile->velocity.z, projectile->velocity.x);
 
         Matrix_RotateZYX(projectile->pitch, yaw, 0, MTXMODE_APPLY);
         Matrix_Scale(0.01f, 0.01f, 0.01f, MTXMODE_APPLY);

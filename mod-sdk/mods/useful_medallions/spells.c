@@ -465,7 +465,7 @@ static bool RegisterMedallion(const MedallionInfo* medallion, uint8_t spell, S2H
         "Spirit Medallion", "Shadow Medallion", "Light Medallion",
     };
     const S2HCustomItemRandomizer randomizer = {
-        sizeof(S2HCustomItemRandomizer), 0, S2H_CUSTOM_ITEM_TYPE_ITEM, 0, 1, medallion->key, medallion->key, "",
+        sizeof(S2HCustomItemRandomizer), S2H_CUSTOM_ITEM_RANDO_DUNGEON_REWARD, S2H_CUSTOM_ITEM_TYPE_ITEM, 0, 1, medallion->key, medallion->key, "",
     };
     item.displayName = labels[index];
     Z64Items_SetLogic(&item, &randomizer);

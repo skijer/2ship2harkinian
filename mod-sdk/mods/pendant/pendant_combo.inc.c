@@ -77,8 +77,6 @@ static void SampleTargetBounds(Actor* actor) {
 }
 
 static void SilenceSwordQuads(Player* player) {
-    player->meleeWeaponQuads[0].base.atFlags &= ~AT_ON;
-    player->meleeWeaponQuads[1].base.atFlags &= ~AT_ON;
     player->meleeWeaponState = PLAYER_MELEE_WEAPON_STATE_0;
 }
 

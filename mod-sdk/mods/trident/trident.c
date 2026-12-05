@@ -888,7 +888,7 @@ static f32 UpdateArcLaunch(PlayState* play, Player* player, Actor* target) {
         (player->meleeWeaponQuads[0].base.atFlags & AT_HIT) || (player->meleeWeaponQuads[1].base.atFlags & AT_HIT);
 
     if (distance > 1.0f) {
-        player->yaw = Math_Atan2S(to.z, to.x);
+        player->yaw = Math_Atan2S_XY(to.z, to.x);
         player->actor.shape.rot.y = player->yaw;
         player->speedXZ = LAUNCH_SPEED;
     }

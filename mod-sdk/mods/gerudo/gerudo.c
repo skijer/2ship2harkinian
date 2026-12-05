@@ -334,7 +334,6 @@ static bool sHasFuryStruck;
 static f32 sFuryPrevFrame = -1.0f;
 
 static bool sIsOcarinaOut;
-static bool sIsInstrumentLent;
 static volatile bool sWasNoteStruck;
 static u8 sLastNote = OCARINA_NOTE_NONE;
 
@@ -968,7 +967,7 @@ static void StartCharge(PlayState* play, Player* player) {
 
 static void CreepWhileCharging(PlayState* play, Player* player) {
     f32 stick = GetStickMagnitude(play) / STICK_FULL;
-    s16 yawTarget = Math_Atan2S(play->state.input[0].rel.stick_y, -play->state.input[0].rel.stick_x) +
+    s16 yawTarget = Math_Atan2S_XY(play->state.input[0].rel.stick_y, -play->state.input[0].rel.stick_x) +
                     Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
 
     Math_AsymStepToF(&player->speedXZ, stick * CREEP_SPEED * 0.2f, 1.0f, 0.5f);
@@ -1747,27 +1746,17 @@ static void PoseSinging(PlayState* play, Player* player) {
     sWasNoteStruck = false;
 }
 
-static void ReleaseVoiceInstrument(void) {
-    if (sIsInstrumentLent) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
-        sIsInstrumentLent = false;
-    }
-}
-
-static void UpdateOcarinaVoice(PlayState* play, Player* player) {
+static void UpdateOcarinaPose(PlayState* play, Player* player) {
     bool isSessionOpen = play->msgCtx.msgMode != MSGMODE_NONE;
 
     if (IsHoldingOcarina(player)) {
         sIsOcarinaOut = true;
     } else if (!isSessionOpen) {
-        ReleaseVoiceInstrument();
         sIsOcarinaOut = false;
     }
     if (!sIsOcarinaOut || SkipOcarinaIntro(play, player) || !isSessionOpen) {
         return;
     }
-    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_FEMALE_VOICE);
-    sIsInstrumentLent = true;
     PoseSinging(play, player);
 }
 
@@ -2030,10 +2019,7 @@ static void ExitGerudo(PlayState* play, Player* player) {
     ResetMoves(play, player);
     RestoreFuryLights(play);
     sRageMeter = 0;
-    if (sIsOcarinaOut) {
-        ReleaseVoiceInstrument();
-        sIsOcarinaOut = false;
-    }
+    sIsOcarinaOut = false;
     if (sTrailRight >= 0) {
         Effect_Destroy(play, sTrailRight);
         sTrailRight = -1;
@@ -2061,7 +2047,7 @@ static void UpdateGerudo(PlayState* play, Player* player) {
     TryFury(play, player);
     TryAerial(play, player);
     SubmitCylinder(play, player);
-    UpdateOcarinaVoice(play, player);
+    UpdateOcarinaPose(play, player);
 }
 
 static void ForgetScene(s16 sceneId, s8 spawnNum) {
@@ -2148,6 +2134,7 @@ static void RegisterForm(void) {
     gerudo.motionScale = 1.0f;
     gerudo.transformMask = sMaskDL;
     gerudo.transformVoiceSfx = NA_SE_VO_LI_FALL_L;
+    gerudo.ocarinaInstrument = OCARINA_INSTRUMENT_FEMALE_VOICE;
     gerudo.actions = sActions;
     gerudo.actionCount = ARRAY_COUNT(sActions);
     gerudo.resolveEquipment = ResolveGerudoEquipment;

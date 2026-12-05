@@ -163,7 +163,6 @@ static u8 sCaughtFlame;
 static u8 sFlameTexScroll;
 static s16 sHealTimer;
 static Vec3f sLastPlayerPos;
-static bool sIsLensBorrowed;
 
 extern PlayerAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeader(const char* animPath);
 void func_8083B1A0(Player* this, PlayState* play);
@@ -575,18 +574,14 @@ static void HoldLight(PlayState* play, Player* player, u8 fire) {
 }
 
 static void HoldLens(PlayState* play, u8 fire) {
-    bool wantsLens = fire == LANTERN_POE && play->csCtx.state == CS_STATE_IDLE;
-
-    if (wantsLens) {
-        play->actorCtx.lensActive = true;
-        sIsLensBorrowed = true;
+    (void)play;
+    if (!S2H_MOD_API_HAS(sApi, RequestLens)) {
         return;
     }
-    if (sIsLensBorrowed) {
-        sIsLensBorrowed = false;
-        if (gSaveContext.magicState != MAGIC_STATE_CONSUME_LENS) {
-            play->actorCtx.lensActive = false;
-        }
+    if (fire == LANTERN_POE) {
+        sApi->RequestLens(LANTERN_KEY, true);
+    } else {
+        sApi->ReleaseLens(LANTERN_KEY);
     }
 }
 
@@ -806,7 +801,6 @@ static void UpdateLantern(Player* player) {
 
 static void ForgetSceneState(s16 sceneId, s8 spawnNum) {
     sLightNode = NULL;
-    sIsLensBorrowed = false;
     sIsTextboxPending = false;
     sIsCatchActive = false;
     sHealTimer = 0;

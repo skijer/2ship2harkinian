@@ -501,7 +501,6 @@ static PlayerAnimationHeader* sWhistlePlay;
 static PlayerAnimationHeader* sWhistleLower;
 static u8 sWhistlePhase;
 static bool sIsOcarinaOut;
-static bool sIsInstrumentLent;
 static volatile bool sWasNoteStruck;
 static u8 sLastNote = OCARINA_NOTE_NONE;
 
@@ -574,10 +573,6 @@ static void StopWhistling(PlayState* play, Player* player) {
     }
     sWhistlePhase = WHISTLE_IDLE;
     sWasNoteStruck = false;
-    if (sIsInstrumentLent) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
-        sIsInstrumentLent = false;
-    }
 }
 
 static void UpdateWhistle(PlayState* play, Player* player) {
@@ -589,7 +584,7 @@ static void UpdateWhistle(PlayState* play, Player* player) {
         sIsOcarinaOut = false;
     }
     if (!sIsOcarinaOut) {
-        if (sWhistlePhase != WHISTLE_IDLE || sIsInstrumentLent) {
+        if (sWhistlePhase != WHISTLE_IDLE) {
             StopWhistling(play, player);
         }
         return;
@@ -600,10 +595,6 @@ static void UpdateWhistle(PlayState* play, Player* player) {
     bool isRaising = sWhistlePhase == WHISTLE_RAISING && player->skelAnime.animation == sWhistleRaise;
     if (isRaising || sWhistlePhase == WHISTLE_LOWERING) {
         return;
-    }
-    if (isSessionOpen) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_WHISTLING_FLUTE);
-        sIsInstrumentLent = true;
     }
     if (isSessionOpen || sWhistlePhase == WHISTLE_RAISING) {
         PoseWhistle(play, player);
@@ -820,10 +811,6 @@ static void ForgetScene(s16 sceneId, s8 spawnNum) {
     sIsOcarinaOut = false;
     sWasNoteStruck = false;
     sLastNote = OCARINA_NOTE_NONE;
-    if (sIsInstrumentLent) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
-        sIsInstrumentLent = false;
-    }
 }
 
 static bool CanWearMask(Player* player, PlayState* play) {
@@ -892,6 +879,8 @@ static void RegisterForm(void) {
     kafei.modelPath = KAFEI_MODEL_PATH;
     kafei.transformMask = sApi->HasResource(sMaskDL) ? sMaskDL : NULL;
     kafei.transformVoiceSfx = NA_SE_VO_LI_FALL_L;
+    kafei.wornMask = PLAYER_MASK_KAFEIS_MASK;
+    kafei.ocarinaInstrument = OCARINA_INSTRUMENT_WHISTLING_FLUTE;
     kafei.actions = sActions;
     kafei.actionCount = ARRAY_COUNT(sActions);
     kafei.onEnter = EnterKafei;

@@ -367,7 +367,9 @@ static const S2HModRandoOption sShuffleGrabOption = {
 
 static const S2HCustomItemRandomizer sBraceletPool = {
     .structSize = sizeof(S2HCustomItemRandomizer),
-    .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE,
+    // The chain's pickup gets Plentiful's extra copy.
+    .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT | S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE |
+             S2H_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY,
     .type = S2H_CUSTOM_ITEM_TYPE_ITEM,
     .poolCount = 1,
     .logicKey = BRACELET_KEY,

@@ -352,11 +352,6 @@ static Actor* sEnemySnapshot[ENEMY_SNAPSHOT_MAX];
 static s32 sEnemySnapshotCount;
 static bool sIsLaughPending;
 static bool sHaveDeathFlamesSpawned;
-#define REVEALED_MAX 64
-static Actor* sRevealed[REVEALED_MAX];
-static s32 sRevealedCount;
-static bool sIsOcarinaOut;
-static bool sIsInstrumentLent;
 static u8 sScaledDamage;
 
 static void GaroAction(Player* player, PlayState* play);
@@ -396,7 +391,7 @@ static s16 GetStickYaw(PlayState* play) {
     f32 x = play->state.input[0].cur.stick_x;
     f32 y = play->state.input[0].cur.stick_y;
 
-    return Math_Atan2S(y, -x) + Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
+    return Math_Atan2S_XY(y, -x) + Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
 }
 
 static void MarkStunned(PlayState* play, Actor* target, s16 frames) {
@@ -1604,6 +1599,11 @@ static void FixStrikeDamage(Actor* victim, ColliderElement* attack, f32* damage)
     }
 }
 
+// Falling into a grotto hole puts Link under the ground, where water boxes still answer but no floor is left.
+static bool CanStandOnWater(CollisionPoly* floorPoly, const Vec3f* rayStart, f32 surface) {
+    return floorPoly != NULL && surface <= rayStart->y;
+}
+
 static void WalkOnWater(CollisionContext* colCtx, Vec3f* pos, Actor* actor, CollisionPoly** poly, s32* bgId,
                         f32* floorY) {
     PlayState* play = gPlayState;
@@ -1617,74 +1617,23 @@ static void WalkOnWater(CollisionContext* colCtx, Vec3f* pos, Actor* actor, Coll
     if ((player->stateFlags1 & STATE1_SWIMMING) || actor->velocity.y > 0.0f) {
         return;
     }
-    if (!WaterBox_GetSurface1(play, colCtx, pos->x, pos->z, &surface, &waterBox) || surface <= *floorY) {
+    if (!WaterBox_GetSurface1(play, colCtx, pos->x, pos->z, &surface, &waterBox) || surface <= *floorY ||
+        !CanStandOnWater(*poly, pos, surface)) {
         return;
     }
     *floorY = surface;
 }
 
-// He sees what the Lens shows without its circle: lensActive would bring the overlay, which is what masks the
-// reveal. In a hiding room the lens actors lose their flag and draw like any other; elsewhere they are fakes.
-static void RevealHidden(PlayState* play) {
-    if (play->roomCtx.curRoom.lensMode != LENS_MODE_HIDE_ACTORS) {
-        return;
-    }
-    for (s32 category = 0; category < ACTORCAT_MAX; category++) {
-        for (Actor* actor = play->actorCtx.actorLists[category].first; actor != NULL; actor = actor->next) {
-            if (!(actor->flags & ACTOR_FLAG_REACT_TO_LENS) || sRevealedCount >= REVEALED_MAX) {
-                continue;
-            }
-            actor->flags &= ~ACTOR_FLAG_REACT_TO_LENS;
-            sRevealed[sRevealedCount++] = actor;
-        }
+// He sees what the Lens shows across the whole screen, for free.
+static void SeeThroughIllusions(void) {
+    if (S2H_MOD_API_HAS(sApi, RequestLens)) {
+        sApi->RequestLens(GARO_FORM_KEY, false);
     }
 }
 
-static void ConcealRevealed(PlayState* play) {
-    for (s32 i = 0; i < sRevealedCount; i++) {
-        if (IsActorAlive(play, sRevealed[i])) {
-            sRevealed[i]->flags |= ACTOR_FLAG_REACT_TO_LENS;
-        }
-    }
-    sRevealedCount = 0;
-}
-
-static void HideFakes(Actor* actor, bool* shouldDraw) {
-    PlayState* play = gPlayState;
-
-    if (!IsGaro() || !(actor->flags & ACTOR_FLAG_REACT_TO_LENS) || play->actorCtx.lensActive ||
-        play->roomCtx.curRoom.lensMode == LENS_MODE_HIDE_ACTORS || actor->room != play->roomCtx.curRoom.num) {
-        return;
-    }
-    *shouldDraw = false;
-}
-
-static bool IsHoldingOcarina(Player* player) {
-    return player->rightHandType == PLAYER_MODELTYPE_RH_INSTRUMENT;
-}
-
-static void ReleaseChantVoice(void) {
-    if (sIsInstrumentLent) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
-        sIsInstrumentLent = false;
-    }
-}
-
-static void UpdateOcarinaVoice(PlayState* play, Player* player) {
-    bool isSessionOpen = play->msgCtx.msgMode != MSGMODE_NONE;
-
-    if (IsHoldingOcarina(player)) {
-        sIsOcarinaOut = true;
-    } else if (!isSessionOpen) {
-        sIsOcarinaOut = false;
-    }
-    if (!sIsOcarinaOut) {
-        ReleaseChantVoice();
-        return;
-    }
-    if (isSessionOpen) {
-        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_IKANA_KING);
-        sIsInstrumentLent = true;
+static void StopSeeingThroughIllusions(void) {
+    if (S2H_MOD_API_HAS(sApi, ReleaseLens)) {
+        sApi->ReleaseLens(GARO_FORM_KEY);
     }
 }
 
@@ -2035,9 +1984,7 @@ static void ExitGaro(PlayState* play, Player* player) {
     bool wasBusy = IsGaroBusy(player);
 
     ResetState(play, player);
-    ConcealRevealed(play);
-    ReleaseChantVoice();
-    sIsOcarinaOut = false;
+    StopSeeingThroughIllusions();
     if (wasBusy) {
         func_8083B1A0(player, play);
     }
@@ -2064,8 +2011,7 @@ static void UpdateGaro(PlayState* play, Player* player) {
     UpdateOrbs(play, player);
     EscortReflectedShot(play, player);
     PoseHybrid(play, player);
-    RevealHidden(play);
-    UpdateOcarinaVoice(play, player);
+    SeeThroughIllusions();
     BurnOnDeath(play, player);
     WatchForKills(play);
     TryAirSlash(play, player);
@@ -2076,7 +2022,6 @@ static void ForgetScene(s16 sceneId, s8 spawnNum) {
     sAreOrbQuadsReady = false;
     sIsReflectQuadReady = false;
     sIsHybridReady = false;
-    sRevealedCount = 0;
     sTrailLeft = -1;
     sTrailRight = -1;
     Z64Aiming_Drop();
@@ -2155,16 +2100,10 @@ static uint16_t ResolveGaroEquipment(int32_t equipType, uint16_t value) {
 
 static bool IsAllowedCustomItem(const char* customKey) {
     static const char* const sAllowed[] = {
-        "nei.keaton_form_mask", "nei.mask_kafei",  "nei.gerudo_form_mask", "nei.whip",
-        "nei.beetle",           "nei.switch_hook", "nei.somaria",          "nei.rito_form_mask",
+        "nei.whip", "nei.beetle", "nei.switch_hook", "nei.somaria", "nei.dominion_rod",
     };
 
-    for (u32 i = 0; i < ARRAY_COUNT(sAllowed); i++) {
-        if (strcmp(customKey, sAllowed[i]) == 0) {
-            return true;
-        }
-    }
-    return false;
+    return Z64Items_IsKeyIn(customKey, sAllowed, ARRAY_COUNT(sAllowed));
 }
 
 static bool AllowsGaroItem(uint16_t item, const char* customKey) {
@@ -2197,6 +2136,8 @@ static void RegisterForm(void) {
     garo.allowsButtonItem = AllowsGaroItem;
     garo.transformMask = sMaskDL;
     garo.transformVoiceSfx = NA_SE_VO_LI_FALL_L;
+    garo.wornMask = PLAYER_MASK_GARO;
+    garo.ocarinaInstrument = OCARINA_INSTRUMENT_IKANA_KING;
     garo.actions = sActions;
     garo.actionCount = ARRAY_COUNT(sActions);
     garo.onEnter = EnterGaro;
@@ -2239,7 +2180,6 @@ S2H_MOD_EXPORT void ModInit(void) {
     S2H_REGISTER_HOOK(sApi, OnPlayerFilterInput, HandleIncomingHit);
     S2H_REGISTER_HOOK_FOR_ID(sApi, OnActorPlaySfx, ACTOR_PLAYER, SpeakWithIgosVoice);
     S2H_REGISTER_HOOK(sApi, OnBgCheckRaycastFloor, WalkOnWater);
-    S2H_REGISTER_HOOK(sApi, ShouldActorDraw, HideFakes);
     S2H_REGISTER_HOOK(sApi, OnCollisionResolveDamage, FixStrikeDamage);
     S2H_REGISTER_HOOK(sApi, OnSceneInit, ForgetScene);
     sApi->RegisterVB(VB_USE_STRENGTH_UPGRADE, ResolveGaroStrength);

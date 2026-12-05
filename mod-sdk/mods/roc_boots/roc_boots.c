@@ -82,6 +82,11 @@ static void HalveGravity(Player* player) {
     player->actor.world.pos.y -= gravity * 0.5f * (play->state.framerateDivisor * 0.5f);
 }
 
+// Falling into a grotto hole puts Link under the ground, where water boxes still answer but no floor is left.
+static bool CanStandOnWater(CollisionPoly* floorPoly, const Vec3f* rayStart, f32 surface) {
+    return floorPoly != NULL && surface <= rayStart->y;
+}
+
 static void WalkOnWater(CollisionContext* colCtx, Vec3f* pos, Actor* actor, CollisionPoly** poly, int32_t* bgId,
                         float* floorY) {
     PlayState* play = gPlayState;
@@ -94,7 +99,8 @@ static void WalkOnWater(CollisionContext* colCtx, Vec3f* pos, Actor* actor, Coll
     if ((((Player*)actor)->stateFlags1 & PLAYER_STATE1_8000000) || actor->velocity.y > 0.0f) {
         return;
     }
-    if (!WaterBox_GetSurface1(play, colCtx, pos->x, pos->z, &surface, &waterBox) || surface <= *floorY) {
+    if (!WaterBox_GetSurface1(play, colCtx, pos->x, pos->z, &surface, &waterBox) || surface <= *floorY ||
+        !CanStandOnWater(*poly, pos, surface)) {
         return;
     }
     *floorY = surface;

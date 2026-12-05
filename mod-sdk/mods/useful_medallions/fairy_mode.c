@@ -94,7 +94,7 @@ static void FairyUpdate(Actor* actor, PlayState* play) {
     f32 x = input->cur.stick_x / 10.0f, y = input->cur.stick_y / 10.0f;
     f32 vx = -forward.z * x + forward.x * y, vz = forward.x * x + forward.z * y;
     if (vx != 0 || vz != 0) {
-        s16 direction = Math_Atan2S(-vx, vz) - 0x4000;
+        s16 direction = Math_Atan2S_XY(-vx, vz) - 0x4000;
         Math_SmoothStepToS(&actor->world.rot.y, direction, 2, 10000, 0);
         Math_SmoothStepToS(&actor->shape.rot.y, direction, 2, 10000, 0);
     }

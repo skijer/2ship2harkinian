@@ -131,7 +131,7 @@ static Vec3s EnBa_AimBetween(Vec3f* from, Vec3f* to) {
     f32 dx = to->x - from->x;
     f32 dz = to->z - from->z;
     f32 dy = from->y - to->y;
-    Vec3s rot = { Math_Atan2S(sqrtf(SQ(dx) + SQ(dz)), dy), Math_Atan2S(dz, dx), 0 };
+    Vec3s rot = { Math_Atan2S_XY(sqrtf(SQ(dx) + SQ(dz)), dy), Math_Atan2S_XY(dz, dx), 0 };
 
     return rot;
 }

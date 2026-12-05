@@ -658,6 +658,7 @@ S2H_MOD_EXPORT void ModInit(void) {
         .poolCount = 1,
         .logicKey = PENDANT_KEY,
         .hintKey = PENDANT_KEY,
+        .nativeTwin = RI_PENDANT_OF_MEMORIES,
     };
     definition.randomizer = &randomizer;
     if (!sApi->RegisterCustomEquipment(&definition)) {

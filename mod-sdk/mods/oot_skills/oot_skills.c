@@ -14,6 +14,8 @@
 #include "variables.h"
 #include "2s2h/BenPort.h"
 #include "2s2h/Rando/Types.h"
+#include "2s2h/ModApi/RandoInfCustom/RandoInfCustom.h"
+#include "overlays/actors/ovl_En_Box/z_en_box.h"
 #include "overlays/actors/ovl_En_Sob1/z_en_sob1.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -24,6 +26,9 @@
 #define EXTRA_SPEAK_OPTION "oot.shuffle_extra_speak"
 #define AGONY_OPTION "oot.csmc_agony"
 #define OPEN_CHEST_KEY "nei.skill.open_chests"
+#define OPEN_LARGE_CHEST_KEY "nei.skill.open_large_chests"
+#define OPEN_CHEST_CHAIN "nei.chain.open_chests"
+#define OPEN_CHESTS_PROGRESSIVE 2
 #define CLIMB_KEY "nei.skill.climb"
 #define STONE_OF_AGONY_KEY "oot.stone_of_agony"
 #define RESCUE_CVAR "gCheats.OoTSkills.Rescue"
@@ -32,7 +37,7 @@
 #define SKILL_MODEL(name) "__OTR__objects/object_nei_skills/" name
 #define OOT_KEEP_TEXTURE(name) "__OTR__objects/oot_gameplay_keep/" name
 
-static const char* const sRequiredHooks[] = { "OnActorUpdate" };
+static const char* const sRequiredHooks[] = { "OnActorUpdate", "OnResolveCustomGetItem" };
 static const S2HModRequirements sRequirements = { sizeof(S2HModRequirements), sRequiredHooks,
                                                   ARRAY_COUNT(sRequiredHooks) };
 
@@ -121,8 +126,20 @@ static bool CanSpeakNow(SpokenLanguage language) {
     return sApi->IsCustomItemOwned(info->nutKey) || IsSpeakingNatively(info);
 }
 
-static bool CanOpenChestsNow(void) {
-    return !IsOptionOn(OPEN_CHEST_OPTION) || sApi->IsCustomItemOwned(OPEN_CHEST_KEY);
+static bool IsLargeChest(Actor* chest) {
+    const s32 type = ENBOX_GET_TYPE(chest);
+    return type <= ENBOX_TYPE_BIG_INVISIBLE || (type >= ENBOX_TYPE_BIG_SONG_ZELDAS_LULLABY && type <= ENBOX_TYPE_BIG_SWITCH_FLAG);
+}
+
+static bool CanOpenChestNow(Actor* chest) {
+    const s32 mode = sApi->GetRandoOption(OPEN_CHEST_OPTION);
+    if (mode == 0) {
+        return true;
+    }
+    if (mode == OPEN_CHESTS_PROGRESSIVE && IsLargeChest(chest)) {
+        return sApi->IsCustomItemOwned(OPEN_LARGE_CHEST_KEY);
+    }
+    return sApi->IsCustomItemOwned(OPEN_CHEST_KEY);
 }
 
 static bool CanClimbNow(void) {
@@ -286,7 +303,7 @@ static void WithdrawLockedOffer(Actor* actor) {
     if (player == NULL) {
         return;
     }
-    if (actor->id == ACTOR_EN_BOX && player->interactRangeActor == actor && !CanOpenChestsNow()) {
+    if (actor->id == ACTOR_EN_BOX && player->interactRangeActor == actor && !CanOpenChestNow(actor)) {
         player->interactRangeActor = NULL;
         player->getItemId = GI_NONE;
         return;
@@ -323,8 +340,13 @@ static void RequireStoneOfAgony(bool* should, va_list args) {
     }
 }
 
+// Logic cannot tell a check's chest size, so Progressive asks for the large-chest level at every chest.
 static bool CanOpenChestsInLogic(void* userData) {
-    return !IsOptionOn(OPEN_CHEST_OPTION) || Z64Logic_HasKey(OPEN_CHEST_KEY);
+    const s32 mode = sApi->GetRandoOption(OPEN_CHEST_OPTION);
+    if (mode == 0) {
+        return true;
+    }
+    return Z64Logic_HasKey(mode == OPEN_CHESTS_PROGRESSIVE ? OPEN_LARGE_CHEST_KEY : OPEN_CHEST_KEY);
 }
 
 static bool CanSpeakInLogic(void* userData) {
@@ -507,10 +529,12 @@ static void RegisterLogicRules(void) {
 }
 
 static const char* const sOffOn[] = { "Off", "On" };
+static const char* const sOpenChestModes[] = { "Off", "On", "Progressive" };
 
 static const S2HModRandoOption sOptions[] = {
     { sizeof(S2HModRandoOption), OPEN_CHEST_OPTION, "Shuffle Open Chests",
-      "Chests stay shut until the Open Chests skill is found.", sOffOn, 2, 0, S2H_MOD_RANDO_WIDGET_COMBOBOX },
+      "Chests stay shut until the Open Chests skill is found. Progressive opens small chests first, then large ones.",
+      sOpenChestModes, ARRAY_COUNT(sOpenChestModes), 0, S2H_MOD_RANDO_WIDGET_COMBOBOX },
     { sizeof(S2HModRandoOption), CLIMB_OPTION, "Shuffle Climb",
       "Link cannot climb up ladders and walls until the Climb skill is found.", sOffOn, 2, 0,
       S2H_MOD_RANDO_WIDGET_COMBOBOX },
@@ -539,6 +563,7 @@ typedef struct {
     SkillPickup pickup;
     const char* text;
     const char* poolOption;
+    const S2HCustomItemRandomizer* pool;
 } SkillItem;
 
 static SkillPickup sPickups[SPEECH_MAX + 2];
@@ -578,6 +603,9 @@ static bool RegisterSkillItem(const SkillItem* skill) {
                                        .hintKey = skill->key,
                                        .poolModeOption = skill->poolOption,
                                        .poolModeValue = 1 };
+    if (skill->pool != NULL) {
+        *pool = *skill->pool;
+    }
 
     S2HCustomItemDefinition definition = Z64Items_Define(skill->key, skill->icon, NULL);
     definition.presentationFlags = S2H_ITEM_HIDE_FROM_KALEIDO;
@@ -626,6 +654,82 @@ static void RegisterRescueCheat(void) {
     sApi->RegisterMenuWidget(&rescue);
 }
 
+static u16 ReadChestLevel(const SaveContext* save) {
+    if (RandoInfCustom_IsLogicSimulation()) {
+        return 0;
+    }
+    if (sApi->IsCustomItemOwned(OPEN_LARGE_CHEST_KEY)) {
+        return 2;
+    }
+    return sApi->IsCustomItemOwned(OPEN_CHEST_KEY) ? 1 : 0;
+}
+
+static void ApplyChestLevel(SaveContext* save, u16 level) {
+    if (RandoInfCustom_IsLogicSimulation()) {
+        return;
+    }
+    sApi->SetCustomItemOwned(OPEN_CHEST_KEY, level > 0);
+    sApi->SetCustomItemOwned(OPEN_LARGE_CHEST_KEY, level > 1);
+}
+
+// The Open Chests item is its chain's own pickup: each copy found opens the next level.
+static void ResolveChestPickup(Actor* actor, PlayState* play, S2HGetItemEntry* entry, const char** key) {
+    if (key == NULL || *key == NULL || strcmp(*key, OPEN_CHEST_KEY) != 0 ||
+        sApi->GetRandoOption(OPEN_CHEST_OPTION) != OPEN_CHESTS_PROGRESSIVE) {
+        return;
+    }
+    const char* next = sApi->GetNextProgressiveItem(*key, S2H_RANDO_INF_SAVE);
+    const S2HCustomItemDefinition* stage = next != NULL ? sApi->FindCustomItem(next) : NULL;
+    if (stage == NULL) {
+        return;
+    }
+    *key = next;
+    if (entry != NULL) {
+        *entry = stage->getItemEntry;
+    }
+}
+
+static void RegisterOpenChests(void) {
+    static const S2HCustomItemRandomizer chestPool = { .structSize = sizeof(S2HCustomItemRandomizer),
+                                                       .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT |
+                                                                S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE,
+                                                       .type = S2H_CUSTOM_ITEM_TYPE_ITEM,
+                                                       .logicKey = OPEN_CHEST_KEY,
+                                                       .hintKey = OPEN_CHEST_KEY,
+                                                       .progressionGroup = OPEN_CHEST_CHAIN,
+                                                       .poolCountOption = OPEN_CHEST_OPTION };
+    static const S2HCustomItemRandomizer largeChestPool = { .structSize = sizeof(S2HCustomItemRandomizer),
+                                                            .flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT |
+                                                                     S2H_CUSTOM_ITEM_RANDO_PROGRESSIVE |
+                                                                     S2H_CUSTOM_ITEM_RANDO_NO_EXTRA_COPY,
+                                                            .type = S2H_CUSTOM_ITEM_TYPE_ITEM,
+                                                            .logicKey = OPEN_LARGE_CHEST_KEY,
+                                                            .hintKey = OPEN_CHEST_KEY,
+                                                            .progressionGroup = OPEN_CHEST_CHAIN };
+    static const S2HProgressiveLevel levels[] = { { OPEN_CHEST_KEY }, { OPEN_LARGE_CHEST_KEY } };
+    const SkillPickup model = { SKILL_MODEL("gGiOpenChestsDL"), OOT_KEEP_TEXTURE("gEffUnknown10Tex"),
+                                { 255, 255, 255 }, GID_KEY_SMALL };
+    const SkillItem chests = { OPEN_CHEST_KEY, "Open Chests", ICON("gItemIconOpenChestsTex"), model,
+                               "You got %rOpen Chests%w!&Now you can open treasure chests.", OPEN_CHEST_OPTION,
+                               &chestPool };
+    const SkillItem largeChests = { OPEN_LARGE_CHEST_KEY, "Open Large Chests", ICON("gItemIconOpenChestsTex"), model,
+                                    "You got %rOpen Large Chests%w!&Now you can open large treasure chests too.",
+                                    OPEN_CHEST_OPTION, &largeChestPool };
+    RegisterSkillItem(&chests);
+    RegisterSkillItem(&largeChests);
+    const S2HProgressiveChain chain = {
+        .structSize = sizeof(S2HProgressiveChain),
+        .key = OPEN_CHEST_CHAIN,
+        .pickupKey = OPEN_CHEST_KEY,
+        .levels = levels,
+        .levelCount = ARRAY_COUNT(levels),
+        .firstLevel = 1,
+        .readLevel = ReadChestLevel,
+        .applyLevel = ApplyChestLevel,
+    };
+    sApi->RegisterProgressiveChain(&chain);
+}
+
 S2H_MOD_EXPORT void ModSetApi(const S2HModApi* api) {
     sApi = api;
 }
@@ -644,13 +748,6 @@ S2H_MOD_EXPORT void ModInit(void) {
     for (uint32_t i = 0; i < ARRAY_COUNT(sOptions); i++) {
         sApi->RegisterRandoOption(&sOptions[i]);
     }
-    const SkillItem openChest = { OPEN_CHEST_KEY,
-                                  "Open Chests",
-                                  ICON("gItemIconOpenChestsTex"),
-                                  { SKILL_MODEL("gGiOpenChestsDL"), OOT_KEEP_TEXTURE("gEffUnknown10Tex"),
-                                    { 255, 255, 255 }, GID_KEY_SMALL },
-                                  "You got %rOpen Chests%w!&Now you can open treasure chests.",
-                                  OPEN_CHEST_OPTION };
     const SkillItem climb = { CLIMB_KEY,
                               "Climb",
                               ICON("gItemIconClimbTex"),
@@ -658,7 +755,7 @@ S2H_MOD_EXPORT void ModInit(void) {
                                 GID_MAGIC_BEANS },
                               "You got %rClimb%w!&Now you can climb ladders and walls.",
                               CLIMB_OPTION };
-    RegisterSkillItem(&openChest);
+    RegisterOpenChests();
     RegisterSkillItem(&climb);
     RegisterJabberNuts();
     RegisterLogicRules();
@@ -669,4 +766,5 @@ S2H_MOD_EXPORT void ModInit(void) {
         fprintf(stderr, "[oot_skills] The host has no VB_RANDO_MATCH_CONTAINER_STYLE; Containers of Agony is off\n");
     }
     S2H_REGISTER_HOOK(sApi, OnActorUpdate, WithdrawLockedOffer);
+    S2H_REGISTER_HOOK(sApi, OnResolveCustomGetItem, ResolveChestPickup);
 }
