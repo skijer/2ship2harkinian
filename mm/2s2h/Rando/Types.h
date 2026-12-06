@@ -3408,7 +3408,7 @@ typedef enum {
     RO_ITEM_POOL_BALANCED,
     RO_ITEM_POOL_PLENTIFUL,
     RO_ITEM_POOL_SCARCE,
-} RandoOptionItemPool;
+} RandoItemPoolMode;
 
 typedef enum {
     RO_MAJORA_SOUL_START_WITH,
