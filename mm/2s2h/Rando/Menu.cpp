@@ -691,11 +691,43 @@ static void DrawDungeonAccessRow() {
 
 static void DrawTrialsAccessRow() {
     UIWidgets::CVarCombobox("Trials Access", Rando::StaticData::Options[RO_ACCESS_TRIALS].cvar, &accessTrialsOptions);
+    UIWidgets::Tooltip("What opens each of the four Moon trials:\n\n"
+                       "2-6-12-20 Masks - Vanilla: 2, 6, 12 and 20 non-transformation masks.\n\n"
+                       "Requires Associated Remains - Each trial needs the remains of its temple's boss.\n\n"
+                       "Requires Associated Transformation - Each trial needs its form's mask; Link's trial is "
+                       "open.\n\n"
+                       "Open - Every trial is open.");
 }
 
-static void DrawAccessCountRow(const char* label, RandoOptionId optionId, int32_t max, int32_t defaultValue) {
-    UIWidgets::CVarSliderInt(label, Rando::StaticData::Options[optionId].cvar,
-                             IntSliderOptions().Min(0).Max(max).DefaultValue(defaultValue));
+struct AccessCountRow {
+    const char* label;
+    RandoOptionId optionId;
+    int32_t max;
+    int32_t defaultValue;
+    const char* tooltip;
+};
+
+static const AccessCountRow ACCESS_COUNT_ROWS[] = {
+    { "Majora Access Remains Required", RO_ACCESS_MAJORA_REMAINS_COUNT, 4, 0,
+      "Boss remains needed to enter Majora's fight on the Moon." },
+    { "Majora Access Masks Required", RO_ACCESS_MAJORA_MASKS_COUNT, 20, 0,
+      "Non-transformation masks needed to enter Majora's fight on the Moon." },
+    { "Moon Access Remains Required", RO_ACCESS_MOON_REMAINS_COUNT, 4, 4,
+      "Boss remains needed to reach the Moon by playing Oath to Order on the Clock Tower." },
+    { "Moon Access Masks Required", RO_ACCESS_MOON_MASKS_COUNT, 20, 0,
+      "Non-transformation masks needed to reach the Moon by playing Oath to Order on the Clock Tower." },
+};
+
+static void DrawAccessCountRow(WidgetInfo& info) {
+    for (const AccessCountRow& row : ACCESS_COUNT_ROWS) {
+        if (info.name == row.label) {
+            UIWidgets::CVarSliderInt(
+                row.label, Rando::StaticData::Options[row.optionId].cvar,
+                IntSliderOptions().Min(0).Max(row.max).DefaultValue(row.defaultValue).Tooltip(row.tooltip));
+            return;
+        }
+    }
+    SPDLOG_ERROR("Access count row '{}' has no definition", info.name);
 }
 
 static void DrawMoonTriforceRow() {
@@ -1085,10 +1117,10 @@ static void DrawItemPoolModeRow() {
     UIWidgets::CVarCombobox(
         "Item Pool", Rando::StaticData::Options[RO_PLENTIFUL_ITEMS].cvar, &itemPoolOptions,
         options.Tooltip("Balanced - One copy of each item, and one per level of a progressive item.\n\n"
-                     "Plentiful - One extra copy of each item, where there is room. Songs, health, maps and items "
-                     "with a chosen amount get none.\n\n"
-                     "Scarce - Progressive weapons and capacities never reach their last level, Double Defense is "
-                     "gone and health stops at 12 hearts."));
+                        "Plentiful - One extra copy of each item, where there is room. Songs, health, maps and items "
+                        "with a chosen amount get none.\n\n"
+                        "Scarce - Progressive weapons and capacities never reach their last level, Double Defense is "
+                        "gone and health stops at 12 hearts."));
 }
 
 static void DrawMajoraSoulRow() {
@@ -1995,18 +2027,9 @@ static void RegisterLogicRows(WidgetPath& path) {
     AddRow(path, "Dungeon Access", OptionCvar(RO_ACCESS_DUNGEONS), [](WidgetInfo& info) { DrawDungeonAccessRow(); });
     AddRow(path, "Trials Access", OptionCvar(RO_ACCESS_TRIALS), [](WidgetInfo& info) { DrawTrialsAccessRow(); });
     AddLayout(path, "Layout: Logic Column 2", [](WidgetInfo& info) { BeginSecondColumn("randoLogicColumn2"); });
-    AddRow(path, "Majora Access Remains Required", OptionCvar(RO_ACCESS_MAJORA_REMAINS_COUNT), [](WidgetInfo& info) {
-        DrawAccessCountRow("Majora Access Remains Required", RO_ACCESS_MAJORA_REMAINS_COUNT, 4, 0);
-    });
-    AddRow(path, "Majora Access Masks Required", OptionCvar(RO_ACCESS_MAJORA_MASKS_COUNT), [](WidgetInfo& info) {
-        DrawAccessCountRow("Majora Access Masks Required", RO_ACCESS_MAJORA_MASKS_COUNT, 20, 0);
-    });
-    AddRow(path, "Moon Access Remains Required", OptionCvar(RO_ACCESS_MOON_REMAINS_COUNT), [](WidgetInfo& info) {
-        DrawAccessCountRow("Moon Access Remains Required", RO_ACCESS_MOON_REMAINS_COUNT, 4, 4);
-    });
-    AddRow(path, "Moon Access Masks Required", OptionCvar(RO_ACCESS_MOON_MASKS_COUNT), [](WidgetInfo& info) {
-        DrawAccessCountRow("Moon Access Masks Required", RO_ACCESS_MOON_MASKS_COUNT, 20, 0);
-    });
+    for (const AccessCountRow& row : ACCESS_COUNT_ROWS) {
+        AddRow(path, row.label, OptionCvar(row.optionId), DrawAccessCountRow);
+    }
     AddRow(path, "Moon Access Triforce Pieces Required", OptionCvar(RO_ACCESS_MOON_TRIFORCE_COUNT),
            [](WidgetInfo& info) { DrawMoonTriforceRow(); });
     AddLayout(path, "Layout End: Logic", [](WidgetInfo& info) { ImGui::EndChild(); });

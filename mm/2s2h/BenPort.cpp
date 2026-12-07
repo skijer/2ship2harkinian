@@ -1514,7 +1514,11 @@ extern "C" uint8_t ResourceMgr_FileExists(const char* filePath) {
         path = path.substr(7);
     }
 
-    return ExtensionCache.contains(path);
+    if (ExtensionCache.contains(path)) {
+        return true;
+    }
+    // The cache is built once at startup; archives mounted later (Fleet mods, user files) only live in the manager.
+    return Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager()->HasFile(path);
 }
 
 extern "C" void ResourceMgr_LoadFile(const char* resName) {

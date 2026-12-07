@@ -23,8 +23,10 @@ using SaveSectionRead = std::function<void(const nlohmann::json& section)>;
 
 void SaveSections_Register(const std::string& name, SaveSectionWrite write, SaveSectionRead read);
 
-void SaveSections_Write(nlohmann::json& saveFile, bool isOwlSave);
+// fileName only matters at File Select, where only the slot just created may take the sections in memory.
+void SaveSections_Write(nlohmann::json& saveFile, bool isOwlSave, const std::string& fileName = "");
 void SaveSections_RememberRead(const std::string& fileName, const nlohmann::json& saveFile, bool isOwlSave);
+void SaveSections_ForgetCreated(const std::string& fileName);
 
 #endif
 

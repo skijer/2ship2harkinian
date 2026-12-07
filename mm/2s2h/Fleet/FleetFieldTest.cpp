@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <vector>
@@ -759,7 +760,8 @@ bool RunSave(PlayState* play, const std::string& mode) {
 
 } // namespace
 
-static bool sIsTurbo = false;
+// Local probe runs ask for turbo from the environment; Fleet's field tests toggle it with TestTurbo.
+static bool sIsTurbo = std::getenv("S2H_TEST_TURBO") != nullptr;
 
 bool FleetFieldTest_IsTurbo() {
     return sIsTurbo;

@@ -317,6 +317,7 @@ void SaveManager_DeleteSaveFile(const std::filesystem::path& fileName) {
         return;
     }
     const std::filesystem::path filePath = SavesFolderPath() / fileName;
+    SaveSections_ForgetCreated(fileName.filename().string());
 
     try {
         if (std::filesystem::exists(filePath)) {
@@ -646,7 +647,7 @@ extern "C" void SaveManager_SysFlashrom_WriteData(u8* saveBuffer, u32 pageNum, u
                 }
 
                 j["newCycleSave"]["save"] = save;
-                SaveSections_Write(j, false);
+                SaveSections_Write(j, false, fileName);
                 j["version"] = CURRENT_SAVE_VERSION;
                 j["type"] = "2S2H_SAVE";
 
@@ -687,7 +688,7 @@ extern "C" void SaveManager_SysFlashrom_WriteData(u8* saveBuffer, u32 pageNum, u
 
             if (IS_VALID_FILE(saveContext.save)) {
                 j["owlSave"] = saveContext;
-                SaveSections_Write(j, true);
+                SaveSections_Write(j, true, fileName);
                 j["version"] = CURRENT_SAVE_VERSION;
                 j["type"] = "2S2H_SAVE";
 

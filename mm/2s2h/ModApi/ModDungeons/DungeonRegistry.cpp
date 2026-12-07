@@ -448,6 +448,13 @@ extern "C" uint32_t DungeonRegistry_ResolveEntrance(uint32_t entrance) {
     const auto found = entranceOverrides.find(entrance & ~15u);
     return found == entranceOverrides.end() ? entrance : found->second | (entrance & 15u);
 }
+// Respawns keep only the scene of their entrance, but a shuffled door is keyed by its spawn: it must keep that spawn.
+extern "C" uint32_t DungeonRegistry_GetRespawnEntrance(uint32_t entrance) {
+    if (DungeonRegistry_ResolveEntrance(entrance) != entrance) {
+        return entrance;
+    }
+    return Entrance_Create(entrance >> 9, 0, entrance & 15u);
+}
 void DungeonRegistry_AssignEntrances(uint32_t seed) {
     entranceAssignment.clear();
     entranceOverrides.clear();
@@ -712,8 +719,8 @@ void DungeonRegistry_Init() {
     S2HModRandoOption option = {
         sizeof(option),
         "unbound.dungeonShuffle",
-        "Dungeon entrance shuffle",
-        "Shuffle the four MM dungeon doors and registered mod dungeon doors as coupled entrance/exit pairs.",
+        "Shuffle Dungeon Entrances",
+        "Each temple door leads into another Majora's Mask temple or mod dungeon; its exit leads back out that door.",
         choices,
         2,
         0,

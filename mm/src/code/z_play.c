@@ -2090,7 +2090,7 @@ void Play_SaveCycleSceneFlags(PlayState* this) {
 void Play_SetRespawnData(PlayState* this, s32 respawnMode, u32 entrance, s32 roomIndex, s32 playerParams, Vec3f* pos,
                          s16 yaw) {
 
-    gSaveContext.respawn[respawnMode].entrance = Entrance_Create(entrance >> 9, 0, entrance & 0xF);
+    gSaveContext.respawn[respawnMode].entrance = DungeonRegistry_GetRespawnEntrance(entrance);
     gSaveContext.respawn[respawnMode].roomIndex = roomIndex;
     gSaveContext.respawn[respawnMode].pos = *pos;
     gSaveContext.respawn[respawnMode].yaw = yaw;
@@ -2314,7 +2314,9 @@ void Play_Init(GameState* thisx) {
     // #endregion
 
     if ((gSaveContext.nextCutsceneIndex == 0xFFEF) || (gSaveContext.nextCutsceneIndex == 0xFFF0)) {
-        scene = ((void)0, gSaveContext.save.entrance) >> 9;
+        // 2S2H [Rando] A shuffled dungeon door keeps its own entrance: the cleared-area layers follow where it leads.
+        s32 destination = (s32)DungeonRegistry_ResolveEntrance(gSaveContext.save.entrance);
+        scene = destination >> 9;
 
         if (CHECK_WEEKEVENTREG(WEEKEVENTREG_CLEARED_SNOWHEAD_TEMPLE)) {
             if (scene == ENTR_SCENE_MOUNTAIN_VILLAGE_WINTER) {
@@ -2351,12 +2353,13 @@ void Play_Init(GameState* thisx) {
         if (GameInteractor_Should(VB_TERMINA_FIELD_BE_EMPTY,
                                   INV_CONTENT(ITEM_OCARINA_OF_TIME) != ITEM_OCARINA_OF_TIME)) {
             if ((scene == ENTR_SCENE_TERMINA_FIELD) &&
-                (((void)0, gSaveContext.save.entrance) != ENTRANCE(TERMINA_FIELD, 10))) {
+                (destination != ENTRANCE(TERMINA_FIELD, 10))) {
                 gSaveContext.nextCutsceneIndex = 0xFFF4;
             }
         }
-        gSaveContext.save.entrance = Entrance_Create(scene, (((void)0, gSaveContext.save.entrance) >> 4) & 0x1F,
-                                                     ((void)0, gSaveContext.save.entrance) & 0xF);
+        if (scene != (destination >> 9)) {
+            gSaveContext.save.entrance = Entrance_Create(scene, (destination >> 4) & 0x1F, destination & 0xF);
+        }
     }
 
     GameState_Realloc(&this->state, 0);

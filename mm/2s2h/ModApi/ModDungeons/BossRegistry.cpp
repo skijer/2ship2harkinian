@@ -252,8 +252,8 @@ void BossRegistry_Init() {
     S2HModRandoOption option = {
         sizeof(option),
         "unbound.bossShuffle",
-        "Mod boss shuffle",
-        "Assign registered bosses to random compatible MM boss slots; Off uses their preferred slots.",
+        "Shuffle Mod Bosses",
+        "Bosses added by mods take random compatible Majora's Mask boss rooms. Off puts each in its preferred room.",
         choices,
         2,
         0,

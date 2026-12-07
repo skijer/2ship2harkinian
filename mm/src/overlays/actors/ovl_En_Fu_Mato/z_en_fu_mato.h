@@ -25,7 +25,7 @@ typedef struct EnFuMato {
     /* 0x1B8 */ EnFuMatoStruct unk_1B8[6];
     /* 0x2F0 */ s32 unk_2F0;
     /* 0x2F4 */ s32 unk_2F4;
-    /* 0x2F8 */ Vec3s* unk_2F8;
+    /* 0x2F8 */ Vec3f* unk_2F8;
     /* 0x2FC */ Vec3s unk_2FC;
     /* 0x302 */ s16 unk_302;
     /* 0x304 */ s16 unk_304;

@@ -612,6 +612,7 @@ typedef enum {
 #define REMOVE_DUNGEON_ITEM(item, dungeonIndex) (gSaveContext.save.saveInfo.inventory.dungeonItems[(void)0, dungeonIndex] &= ~(u8)gBitFlags[item])
 int32_t DungeonRegistry_KeyIndex(int32_t scene);
 uint32_t DungeonRegistry_ResolveEntrance(uint32_t entrance);
+uint32_t DungeonRegistry_GetRespawnEntrance(uint32_t entrance);
 
 #define DUNGEON_KEY_COUNT(dungeonSceneIndex) (gSaveContext.save.saveInfo.inventory.dungeonKeys[(void)0, dungeonSceneIndex])
 s32 SceneFlags_GetRoomVisited(s16 sceneId, s32 room);
