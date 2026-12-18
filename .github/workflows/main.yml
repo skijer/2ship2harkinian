@@ -135,6 +135,8 @@ jobs:
     - name: Configure ccache
       uses: hendrikmuhs/ccache-action@v1.2.22
       with:
+        # Homebrew has no Intel macOS ccache bottle, so brew would build it from source for hours.
+        install: binary
         key: ${{ runner.os }} # ccache-macos-{{ timestamp }}
         max-size: "2G"
         evict-old-files: job
