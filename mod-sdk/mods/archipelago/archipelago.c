@@ -6,6 +6,7 @@
 
 #include "global.h"
 #include "2s2h/ModApi/ModApi.h"
+#include "deathlink.h"
 
 // Fleet's "ArchipelagoItems" service (src/archipelago/ApSession.h); Fleet owns the strings for the whole run.
 typedef struct {
@@ -118,6 +119,7 @@ S2H_MOD_EXPORT const S2HModRequirements* ModGetRequirements(void) {
 }
 
 S2H_MOD_EXPORT void ModInit(void) {
+    DeathLink_Register(sApi);
     const FleetArchipelagoItemsFn items = (FleetArchipelagoItemsFn)FleetGame_GetHostFunction("ArchipelagoItems");
     if (items == NULL) {
         return;
