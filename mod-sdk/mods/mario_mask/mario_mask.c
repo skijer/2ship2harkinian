@@ -2,6 +2,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "mario_body.h"
+#include "mario_boosts.h"
 #include "mario_buttons.h"
 #include "mario_config.h"
 #include "mario_controls.h"
