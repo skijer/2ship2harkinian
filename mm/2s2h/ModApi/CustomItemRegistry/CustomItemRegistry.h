@@ -40,7 +40,44 @@ typedef enum {
     S2H_CONTAINER_STYLE_TOKEN,
     S2H_CONTAINER_STYLE_MASK,
     S2H_CONTAINER_STYLE_STRAY_FAIRY,
+    S2H_CONTAINER_STYLE_SOUL,
 } S2HContainerStyle;
+
+// The container part VB_DRAW_CONTAINER_STYLE asks about, numbered as in Ship of Harkinian so one mod set fits both.
+// A marker part is a vanilla model; a mod's display list for it is drawn in the actor's model space on top of it.
+typedef enum {
+    S2H_CONTAINER_PART_CHEST_BODY,
+    S2H_CONTAINER_PART_CHEST_LID,
+    S2H_CONTAINER_PART_LARGE_CRATE,
+    S2H_CONTAINER_PART_SMALL_CRATE,
+    S2H_CONTAINER_PART_POT,
+    S2H_CONTAINER_PART_GRASS,
+    S2H_CONTAINER_PART_BUSH,
+    S2H_CONTAINER_PART_SMALL_ROCK,
+    S2H_CONTAINER_PART_SILVER_BOULDER,
+    S2H_CONTAINER_PART_BRONZE_BOULDER,
+    S2H_CONTAINER_PART_BOMB_BOULDER,
+    S2H_CONTAINER_PART_ICICLE_MARKER,
+    S2H_CONTAINER_PART_RED_ICE_MARKER,
+    S2H_CONTAINER_PART_SIGN_MARKER,
+    S2H_CONTAINER_PART_TREE_MARKER,
+    S2H_CONTAINER_PART_BARREL,
+    S2H_CONTAINER_PART_SNOWBALL_MARKER,
+    S2H_CONTAINER_PART_BEEHIVE_MARKER,
+    S2H_CONTAINER_PART_BUSH_LEAVES,
+} S2HContainerPart;
+
+union Gfx;
+
+typedef struct {
+    uint32_t structSize;
+    uint8_t part;
+    uint8_t style;
+    // The contents' container set (S2HCustomItemRandomizer.containerSet), NULL when they declare none.
+    const char* set;
+    // The host's display list for the part, NULL for a marker part. A mod that turns the result false puts its own.
+    union Gfx* displayList;
+} S2HContainerStyleDraw;
 
 typedef enum {
     S2H_CUSTOM_ITEM_EQUIPPABLE = 1 << 0,
@@ -152,6 +189,8 @@ typedef struct {
     uint8_t containerStyle;
     // The RandoItemId that is this same item: a pool holding it takes no copy of this one, and receiving it owns both.
     int32_t nativeTwin;
+    // A mod's container set, handed to VB_DRAW_CONTAINER_STYLE so that mod can draw the container its own way.
+    const char* containerSet;
 } S2HCustomItemRandomizer;
 
 typedef void (*S2HPickupVariantReceiveFunc)(const char* itemKey, const char* variantKey);

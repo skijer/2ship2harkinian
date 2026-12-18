@@ -172,6 +172,8 @@ RandoItemType GetStyleType(S2HContainerStyle style, RandoItemType derived) {
             return RITYPE_MASK;
         case S2H_CONTAINER_STYLE_STRAY_FAIRY:
             return RITYPE_STRAY_FAIRY;
+        case S2H_CONTAINER_STYLE_SOUL:
+            return RITYPE_MAJOR;
         default:
             SPDLOG_WARN("[RandoItems] Unknown container style {}", static_cast<int>(style));
             return derived;
@@ -374,6 +376,18 @@ RandoItemType RandoItems_GetContainerType(RandoItemId randoItemId) {
     const ModItem* item = Find(randoItemId);
     const S2HCustomItemRandomizer* block = item != nullptr ? GetRandomizerBlock(*item) : nullptr;
     return block != nullptr ? GetStyleType(static_cast<S2HContainerStyle>(block->containerStyle), derived) : derived;
+}
+
+S2HContainerStyle RandoItems_GetDeclaredContainerStyle(RandoItemId randoItemId) {
+    const ModItem* item = Find(randoItemId);
+    const S2HCustomItemRandomizer* block = item != nullptr ? GetRandomizerBlock(*item) : nullptr;
+    return block != nullptr ? static_cast<S2HContainerStyle>(block->containerStyle) : S2H_CONTAINER_STYLE_NONE;
+}
+
+const char* RandoItems_GetContainerSet(RandoItemId randoItemId) {
+    const ModItem* item = Find(randoItemId);
+    const S2HCustomItemRandomizer* block = item != nullptr ? GetRandomizerBlock(*item) : nullptr;
+    return block != nullptr ? block->containerSet : nullptr;
 }
 
 const char* RandoItems_GetIconPath(RandoItemId randoItemId) {

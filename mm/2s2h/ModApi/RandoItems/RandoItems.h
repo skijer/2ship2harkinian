@@ -46,6 +46,8 @@ void RandoItems_SeedLogicBank();
 const S2HKeyRing* RandoItems_GetKeyRing(RandoItemId randoItemId);
 // Only Container Style Matches Contents reads this; logic and pools keep randoItemType.
 RandoItemType RandoItems_GetContainerType(RandoItemId randoItemId);
+S2HContainerStyle RandoItems_GetDeclaredContainerStyle(RandoItemId randoItemId);
+const char* RandoItems_GetContainerSet(RandoItemId randoItemId);
 const char* RandoItems_GetIconPath(RandoItemId randoItemId);
 void RandoItems_Draw(RandoItemId randoItemId);
 #endif

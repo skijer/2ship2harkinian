@@ -63,6 +63,7 @@ struct RegisteredCustomItem {
     std::string progressionGroup;
     std::string poolCountOption;
     std::string poolModeOption;
+    std::string containerSet;
     std::vector<int32_t> poolSources;
     FormKeyList allowedForms;
     S2HCustomItemRandomizer randomizer = {};
@@ -651,6 +652,7 @@ bool StoreRandomizer(RegisteredCustomItem& item, const S2HCustomItemRandomizer* 
     SetString(item.randomizer.progressionGroup, item.progressionGroup, item.randomizer.progressionGroup);
     SetString(item.randomizer.poolCountOption, item.poolCountOption, item.randomizer.poolCountOption);
     SetString(item.randomizer.poolModeOption, item.poolModeOption, item.randomizer.poolModeOption);
+    SetString(item.randomizer.containerSet, item.containerSet, item.randomizer.containerSet);
     if (!StoreKeyRing(item)) {
         return false;
     }

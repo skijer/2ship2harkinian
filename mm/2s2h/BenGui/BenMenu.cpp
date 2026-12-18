@@ -2100,7 +2100,8 @@ void BenMenu::AddDevTools() {
         .Options(CheckboxOptions().Tooltip("Enables Debug Mode, allowing the following:\n\n"
                                            "- Open debug warp menu with L + R + Z\n"
                                            "- Enable debug no-clip mode with L + D-Right\n"
-                                           "- Open built-in debug inventory editor when paused with L\n"
+                                           "- Press L in the pause menu to cycle subpages or open the inventory editor "
+                                           "when no subpages are available\n"
                                            "- Saves created will inherit inventory from \"Debug Save File Mode\""));
     AddWidget(path, "Better Map Select", WIDGET_CVAR_CHECKBOX)
         .CVar("gDeveloperTools.BetterMapSelect.Enabled")

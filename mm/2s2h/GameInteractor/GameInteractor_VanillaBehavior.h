@@ -2767,6 +2767,16 @@ typedef enum {
     // #### `args`
     // - `*Actor` (a miniboss that relies on its home scene's cutscenes, paths, lights or story flags)
     VB_MINIBOSS_USE_HOME_SCENE,
+
+    // Set to false to draw the part in your own style: put your display list in draw->displayList.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Actor`
+    // - `*S2HContainerStyleDraw` (part, style and set of the contents)
+    VB_DRAW_CONTAINER_STYLE,
 } GIVanillaBehavior;
 
 #endif

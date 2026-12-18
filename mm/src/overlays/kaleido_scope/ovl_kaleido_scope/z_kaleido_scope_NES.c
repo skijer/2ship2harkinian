@@ -535,9 +535,14 @@ void KaleidoScope_HandlePageToggles(PlayState* play, Input* input) {
     PauseContext* pauseCtx = &play->pauseCtx;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
 
-    // 2S2H [Debug] Restoring input check for debug inventory editor based on OOT debug
+    // Match Ship's priority: cycle pause subpages before opening the debug editor.
     if (CVarGetInteger("gDeveloperTools.DebugEnabled", 0) && (pauseCtx->debugEditor == DEBUG_EDITOR_NONE) &&
         CHECK_BTN_ALL(input->press.button, BTN_L)) {
+        if (!pauseCtx->itemDescriptionOn &&
+            ((pauseCtx->pageIndex == PAUSE_ITEM && KaleidoItemManager_CycleItemPage(play)) ||
+             (pauseCtx->pageIndex == PAUSE_QUEST && KaleidoQuestManager_CycleQuestPage(play)))) {
+            return;
+        }
         pauseCtx->debugEditor = DEBUG_EDITOR_INVENTORY_INIT;
         return;
     }

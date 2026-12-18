@@ -82,6 +82,7 @@ uint8_t ContainerStyle(const nlohmann::json& reward) {
         { "token", S2H_CONTAINER_STYLE_TOKEN },
         { "mask", S2H_CONTAINER_STYLE_MASK },
         { "strayFairy", S2H_CONTAINER_STYLE_STRAY_FAIRY },
+        { "soul", S2H_CONTAINER_STYLE_SOUL },
     };
     const auto found = styles.find(reward.value("category", std::string{}));
     return found != styles.end() ? found->second : S2H_CONTAINER_STYLE_NONE;

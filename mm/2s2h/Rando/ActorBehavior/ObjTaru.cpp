@@ -66,37 +66,38 @@ void ObjTaru_RandoDraw(Actor* actor, PlayState* play) {
     }
 
     RandoCheckId randoCheckId = Rando::ActorBehavior::GetObjectRandoCheckId(actor);
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
-    switch (randoItemType) {
+    Gfx* hostDisplayList;
+    switch (Rando::ActorBehavior::GetContainerItemType(randoCheckId)) {
         case RITYPE_BOSS_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelBossKeyDL);
+            hostDisplayList = (Gfx*)gBarrelBossKeyDL;
             break;
         case RITYPE_HEALTH:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelHeartDL);
+            hostDisplayList = (Gfx*)gBarrelHeartDL;
             break;
         case RITYPE_LESSER:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelMinorDL);
+            hostDisplayList = (Gfx*)gBarrelMinorDL;
             break;
         case RITYPE_MAJOR:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelMajorDL);
+            hostDisplayList = (Gfx*)gBarrelMajorDL;
             break;
         case RITYPE_MASK:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelMaskDL);
+            hostDisplayList = (Gfx*)gBarrelMaskDL;
             break;
         case RITYPE_SKULLTULA_TOKEN:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelTokenDL);
+            hostDisplayList = (Gfx*)gBarrelTokenDL;
             break;
         case RITYPE_SMALL_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelSmallKeyDL);
+            hostDisplayList = (Gfx*)gBarrelSmallKeyDL;
             break;
         case RITYPE_STRAY_FAIRY:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelFairyDL);
+            hostDisplayList = (Gfx*)gBarrelFairyDL;
             break;
         default:
-            Gfx_DrawDListOpa(play, (Gfx*)gBarrelJunkDL);
+            hostDisplayList = (Gfx*)gBarrelJunkDL;
             break;
     }
+    Gfx_DrawDListOpa(play, Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_BARREL, randoCheckId,
+                                                                    hostDisplayList));
 }
 
 void Rando::ActorBehavior::InitObjTaruBehavior() {

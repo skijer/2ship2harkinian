@@ -22,7 +22,7 @@ RandoItemType Rando::ActorBehavior::GetContainerItemType(RandoCheckId randoCheck
     return RandoItems_GetContainerType(Rando::ConvertItem(RANDO_SAVE_CHECKS[randoCheckId].randoItemId, randoCheckId));
 }
 
-static S2HContainerStyle GetContainerStyle(RandoItemType randoItemType) {
+static S2HContainerStyle GetTypeStyle(RandoItemType randoItemType) {
     switch (randoItemType) {
         case RITYPE_JUNK:
             return S2H_CONTAINER_STYLE_JUNK;
@@ -48,6 +48,86 @@ static S2HContainerStyle GetContainerStyle(RandoItemType randoItemType) {
     }
 }
 
+static RandoItemId GetContainerItem(RandoCheckId randoCheckId) {
+    return Rando::ConvertItem(RANDO_SAVE_CHECKS[randoCheckId].randoItemId, randoCheckId);
+}
+
+bool Rando::ActorBehavior::IsSoulItem(RandoItemId randoItemId) {
+    const bool isNativeSoul = randoItemId >= RI_SOUL_BOSS_GOHT && randoItemId <= RI_SOUL_ENEMY_WOLFOS;
+    return isNativeSoul || RandoItems_GetDeclaredContainerStyle(randoItemId) == S2H_CONTAINER_STYLE_SOUL;
+}
+
+S2HContainerStyle Rando::ActorBehavior::GetContainerStyle(RandoCheckId randoCheckId) {
+    const RandoItemId randoItemId = GetContainerItem(randoCheckId);
+    const S2HContainerStyle declared = RandoItems_GetDeclaredContainerStyle(randoItemId);
+    if (declared != S2H_CONTAINER_STYLE_NONE && declared <= S2H_CONTAINER_STYLE_SOUL) {
+        return declared;
+    }
+    if (IsSoulItem(randoItemId)) {
+        return S2H_CONTAINER_STYLE_SOUL;
+    }
+    return GetTypeStyle(GetContainerItemType(randoCheckId));
+}
+
+Gfx* Rando::ActorBehavior::GetContainerPartDL(Actor* actor, S2HContainerPart part, RandoCheckId randoCheckId,
+                                              Gfx* hostDisplayList) {
+    S2HContainerStyleDraw draw = {};
+    draw.structSize = sizeof(draw);
+    draw.part = part;
+    draw.style = GetContainerStyle(randoCheckId);
+    draw.set = RandoItems_GetContainerSet(GetContainerItem(randoCheckId));
+    draw.displayList = hostDisplayList;
+    const bool keepsHostStyle = GameInteractor_Should(VB_DRAW_CONTAINER_STYLE, true, actor, &draw);
+    return keepsHostStyle || draw.displayList == nullptr ? hostDisplayList : draw.displayList;
+}
+
+static bool IsCheckOpen(RandoCheckId randoCheckId) {
+    if (randoCheckId == RC_UNKNOWN) {
+        return false;
+    }
+    const RandoSaveCheck& saveCheck = RANDO_SAVE_CHECKS[randoCheckId];
+    return saveCheck.shuffled && !saveCheck.cycleObtained;
+}
+
+static std::optional<S2HContainerPart> FindMarkerPart(int16_t actorId) {
+    switch (actorId) {
+        case ACTOR_OBJ_SNOWBALL:
+        case ACTOR_OBJ_SNOWBALL2:
+            return S2H_CONTAINER_PART_SNOWBALL_MARKER;
+        case ACTOR_OBJ_COMB:
+            return S2H_CONTAINER_PART_BEEHIVE_MARKER;
+        case ACTOR_OBJ_TREE:
+        case ACTOR_EN_WOOD02:
+        case ACTOR_OBJ_YASI:
+        case ACTOR_EN_SNOWWD:
+            return S2H_CONTAINER_PART_TREE_MARKER;
+        default:
+            return std::nullopt;
+    }
+}
+
+// Draws in the actor's model space, set up as Actor_Draw does before an actor's own draw.
+static void DrawModContainerMarker(Actor* actor, PlayState* play) {
+    const std::optional<S2HContainerPart> part = FindMarkerPart(actor->id);
+    if (!part.has_value()) {
+        return;
+    }
+    const RandoCheckId randoCheckId = Rando::ActorBehavior::GetObjectRandoCheckId(actor);
+    if (!IsCheckOpen(randoCheckId) || !Rando::ActorBehavior::ShouldMatchContainerStyle()) {
+        return;
+    }
+    Gfx* displayList = Rando::ActorBehavior::GetContainerPartDL(actor, *part, randoCheckId, nullptr);
+    if (displayList == nullptr) {
+        return;
+    }
+    Matrix_Push();
+    Matrix_SetTranslateRotateYXZ(actor->world.pos.x, actor->world.pos.y + (actor->shape.yOffset * actor->scale.y),
+                                 actor->world.pos.z, &actor->shape.rot);
+    Matrix_Scale(actor->scale.x, actor->scale.y, actor->scale.z, MTXMODE_APPLY);
+    Gfx_DrawDListOpa(play, displayList);
+    Matrix_Pop();
+}
+
 // A gold Skulltula carries its token's chest flag, which names the check before the token spawns.
 static RandoCheckId GetActorRandoCheckId(Actor* actor) {
     if (actor->id == ACTOR_EN_SW && ENSW_GET_3(actor)) {
@@ -69,7 +149,7 @@ static uint8_t GetActorContainerStyle(Actor* actor) {
     if (!saveCheck.shuffled || saveCheck.cycleObtained) {
         return S2H_CONTAINER_STYLE_NONE;
     }
-    return GetContainerStyle(Rando::ActorBehavior::GetContainerItemType(randoCheckId));
+    return Rando::ActorBehavior::GetContainerStyle(randoCheckId);
 }
 
 // This is kind of a catch-all for things that are simple enough to not need their own file.
@@ -199,4 +279,5 @@ void Rando::ActorBehavior::OnFileLoad() {
     Rando::ActorBehavior::InitWonderItemsBehavior();
 
     COND_HOOK(ShouldVanillaBehavior, IS_RANDO, MiscVanillaBehaviorHandler);
+    COND_HOOK(OnActorDrawEnd, IS_RANDO, DrawModContainerMarker);
 }

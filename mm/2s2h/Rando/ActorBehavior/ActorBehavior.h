@@ -2,6 +2,7 @@
 #define RANDO_ACTOR_BEHAVIOR_H
 
 #include "Rando/Rando.h"
+#include "2s2h/ModApi/CustomItemRegistry/CustomItemRegistry.h"
 
 namespace Rando {
 
@@ -12,6 +13,10 @@ void OnFileLoad();
 
 bool ShouldMatchContainerStyle();
 RandoItemType GetContainerItemType(RandoCheckId randoCheckId);
+S2HContainerStyle GetContainerStyle(RandoCheckId randoCheckId);
+bool IsSoulItem(RandoItemId randoItemId);
+// The display list to draw the part with: hostDisplayList, or the one a mod puts in its place.
+Gfx* GetContainerPartDL(Actor* actor, S2HContainerPart part, RandoCheckId randoCheckId, Gfx* hostDisplayList);
 RandoCheckId GetObjectRandoCheckId(void* actor);
 void SetObjectRandoCheckId(const void* object, RandoCheckId rc);
 

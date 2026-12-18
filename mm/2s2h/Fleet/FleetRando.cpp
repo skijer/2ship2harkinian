@@ -15,6 +15,7 @@
 #include "FleetRuntime.h"
 #include "2s2h/ModApi/RandoItems/RandoItems.h"
 #include "2s2h/BenGui/BenMenu.h"
+#include "2s2h/Rando/ActorBehavior/ActorBehavior.h"
 
 namespace BenGui {
 extern std::shared_ptr<BenMenu> mBenMenu;
@@ -123,7 +124,10 @@ bool IsAdvancement(const RandoStaticItem& item) {
 }
 
 const char* CategoryName(const RandoStaticItem& item) {
-    switch (item.randoItemType) {
+    if (Rando::ActorBehavior::IsSoulItem(item.randoItemId)) {
+        return "soul";
+    }
+    switch (RandoItems_GetContainerType(item.randoItemId)) {
         case RITYPE_JUNK:
             return "junk";
         case RITYPE_LESSER:

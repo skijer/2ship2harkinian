@@ -337,128 +337,105 @@ void SpawnGrassDrop(Vec3f pos, RandoCheckId randoCheckId) {
         });
 }
 
-Gfx* GetObjGrassDList(RandoCheckId randoCheckId) {
-    if (!Rando::ActorBehavior::ShouldMatchContainerStyle()) {
-        return (Gfx*)gRandoBushDL;
-    }
-
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
+static Gfx* GetBushTypeDList(RandoItemType randoItemType) {
     switch (randoItemType) {
         case RITYPE_BOSS_KEY:
             return (Gfx*)gRandoBushBossKeyDL;
-            break;
         case RITYPE_HEALTH:
             return (Gfx*)gRandoBushHeartDL;
-            break;
         case RITYPE_LESSER:
             return (Gfx*)gRandoBushMinorDL;
-            break;
         case RITYPE_MAJOR:
             return (Gfx*)gRandoBushMajorDL;
-            break;
         case RITYPE_MASK:
             return (Gfx*)gRandoBushMaskDL;
-            break;
         case RITYPE_SKULLTULA_TOKEN:
             return (Gfx*)gRandoBushTokenDL;
-            break;
         case RITYPE_SMALL_KEY:
             return (Gfx*)gRandoBushSmallKeyDL;
-            break;
         case RITYPE_STRAY_FAIRY:
             return (Gfx*)gRandoBushFairyDL;
-            break;
         case RITYPE_JUNK:
             return (Gfx*)gRandoBushJunkDL;
-            break;
         default:
             return (Gfx*)gRandoBushDL;
-            break;
     }
 }
 
-Gfx* GetObjGrassXluDList(RandoCheckId randoCheckId) {
+static Gfx* GetObjGrassDList(Actor* actor, RandoCheckId randoCheckId) {
     if (!Rando::ActorBehavior::ShouldMatchContainerStyle()) {
-        return (Gfx*)gRandoBushXluDL;
+        return (Gfx*)gRandoBushDL;
     }
+    Gfx* hostDisplayList = GetBushTypeDList(Rando::ActorBehavior::GetContainerItemType(randoCheckId));
+    return Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_BUSH, randoCheckId, hostDisplayList);
+}
 
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
+static Gfx* GetBushLeavesTypeDList(RandoItemType randoItemType) {
     switch (randoItemType) {
         case RITYPE_BOSS_KEY:
             return (Gfx*)gRandoBushBossKeyXluDL;
-            break;
         case RITYPE_HEALTH:
             return (Gfx*)gRandoBushHeartXluDL;
-            break;
         case RITYPE_LESSER:
             return (Gfx*)gRandoBushMinorXluDL;
-            break;
         case RITYPE_MAJOR:
             return (Gfx*)gRandoBushMajorXluDL;
-            break;
         case RITYPE_MASK:
             return (Gfx*)gRandoBushMaskXluDL;
-            break;
         case RITYPE_SKULLTULA_TOKEN:
             return (Gfx*)gRandoBushTokenXluDL;
-            break;
         case RITYPE_SMALL_KEY:
             return (Gfx*)gRandoBushSmallKeyXluDL;
-            break;
         case RITYPE_STRAY_FAIRY:
             return (Gfx*)gRandoBushFairyXluDL;
-            break;
         case RITYPE_JUNK:
             return (Gfx*)gRandoBushJunkXluDL;
-            break;
         default:
             return (Gfx*)gRandoBushXluDL;
-            break;
     }
 }
 
-// Cuttable grass has its own set of models, as the bush ones above are far too large to stand in for a sprout.
-Gfx* GetCuttableGrassDList(RandoCheckId randoCheckId) {
+static Gfx* GetObjGrassXluDList(Actor* actor, RandoCheckId randoCheckId) {
     if (!Rando::ActorBehavior::ShouldMatchContainerStyle()) {
-        return (Gfx*)gRandoCuttableGrassRandomDL;
+        return (Gfx*)gRandoBushXluDL;
     }
+    Gfx* hostDisplayList = GetBushLeavesTypeDList(Rando::ActorBehavior::GetContainerItemType(randoCheckId));
+    return Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_BUSH_LEAVES, randoCheckId,
+                                                    hostDisplayList);
+}
 
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
+// Cuttable grass has its own set of models, as the bush ones above are far too large to stand in for a sprout.
+static Gfx* GetCuttableGrassTypeDList(RandoItemType randoItemType) {
     switch (randoItemType) {
         case RITYPE_BOSS_KEY:
             return (Gfx*)gRandoCuttableGrassBossKeyDL;
-            break;
         case RITYPE_HEALTH:
             return (Gfx*)gRandoCuttableGrassHeartDL;
-            break;
         case RITYPE_LESSER:
             return (Gfx*)gRandoCuttableGrassMinorDL;
-            break;
         case RITYPE_MAJOR:
             return (Gfx*)gRandoCuttableGrassMajorDL;
-            break;
         case RITYPE_MASK:
             return (Gfx*)gRandoCuttableGrassMaskDL;
-            break;
         case RITYPE_SKULLTULA_TOKEN:
             return (Gfx*)gRandoCuttableGrassTokenDL;
-            break;
         case RITYPE_SMALL_KEY:
             return (Gfx*)gRandoCuttableGrassSmallKeyDL;
-            break;
         case RITYPE_STRAY_FAIRY:
             return (Gfx*)gRandoCuttableGrassFairyDL;
-            break;
         case RITYPE_JUNK:
             return (Gfx*)gRandoCuttableGrassJunkDL;
-            break;
         default:
             return (Gfx*)gRandoCuttableGrassRandomDL;
-            break;
     }
+}
+
+static Gfx* GetCuttableGrassDList(Actor* actor, RandoCheckId randoCheckId) {
+    if (!Rando::ActorBehavior::ShouldMatchContainerStyle()) {
+        return (Gfx*)gRandoCuttableGrassRandomDL;
+    }
+    Gfx* hostDisplayList = GetCuttableGrassTypeDList(Rando::ActorBehavior::GetContainerItemType(randoCheckId));
+    return Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_GRASS, randoCheckId, hostDisplayList);
 }
 
 void ObjGrass_RandoDrawOpa(ObjGrass* objGrass, ObjGrassElement* grassElem, s32 j, RandoCheckId randoCheckId) {
@@ -472,7 +449,7 @@ void ObjGrass_RandoDrawOpa(ObjGrass* objGrass, ObjGrassElement* grassElem, s32 j
     }
 
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, gPlayState->state.gfxCtx);
-    gSPDisplayList(POLY_OPA_DISP++, GetObjGrassDList(randoCheckId));
+    gSPDisplayList(POLY_OPA_DISP++, GetObjGrassDList(&objGrass->actor, randoCheckId));
     gSPDisplayList(POLY_OPA_DISP++, (Gfx*)gObjGrass_D_809AA9F0);
     CLOSE_DISPS(gPlayState->state.gfxCtx);
 }
@@ -486,13 +463,13 @@ void ObjGrass_RandoDrawXlu(ObjGrass* objGrass, ObjGrassElement* grassElem, Rando
 
     MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, gPlayState->state.gfxCtx);
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 255, grassElem->alpha);
-    gSPDisplayList(POLY_XLU_DISP++, GetObjGrassXluDList(randoCheckId));
+    gSPDisplayList(POLY_XLU_DISP++, GetObjGrassXluDList(&objGrass->actor, randoCheckId));
     gSPDisplayList(POLY_XLU_DISP++, (Gfx*)gObjGrass_D_809AAA68);
     CLOSE_DISPS(gPlayState->state.gfxCtx);
 }
 
 void EnKusaBush_RandoDraw(Actor* actor, PlayState* play) {
-    Gfx_DrawDListOpa(play, GetObjGrassDList(Rando::ActorBehavior::GetObjectRandoCheckId(actor)));
+    Gfx_DrawDListOpa(play, GetObjGrassDList(actor, Rando::ActorBehavior::GetObjectRandoCheckId(actor)));
 }
 
 void EnKusaGrass_RandoDraw(Actor* actor, PlayState* play) {
@@ -510,7 +487,7 @@ void EnKusaGrass_RandoDraw(Actor* actor, PlayState* play) {
         return;
     }
 
-    Gfx_DrawDListOpa(play, GetCuttableGrassDList(randoCheckId));
+    Gfx_DrawDListOpa(play, GetCuttableGrassDList(actor, randoCheckId));
 }
 
 void KeatonGrassRing_DrawWonderItemSparkle(EnKusa2* grassRingActor) {
@@ -718,7 +695,7 @@ void Rando::ActorBehavior::InitObjGrassBehavior() {
         RandoCheckId randoCheckId = GetObjectRandoCheckId(grassBush);
         if (randoCheckId != RC_UNKNOWN && !RANDO_SAVE_CHECKS[randoCheckId].obtained) {
             *should = false;
-            Gfx_DrawDListOpa(gPlayState, GetObjGrassDList(randoCheckId));
+            Gfx_DrawDListOpa(gPlayState, GetObjGrassDList(&grassBush->actor, randoCheckId));
         }
     });
 

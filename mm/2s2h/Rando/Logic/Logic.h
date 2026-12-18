@@ -435,7 +435,7 @@ inline bool CanAccessDungeon(DungeonSceneIndex dungeonIndex) {
 inline uint32_t MoonMaskCount() {
     uint32_t count = 0;
     for (int i = ITEM_MASK_TRUTH; i <= ITEM_MASK_GIANT; i++) {
-        if (INV_CONTENT(i) == i) {
+        if (HAS_ITEM(i)) {
             count++;
         }
     }

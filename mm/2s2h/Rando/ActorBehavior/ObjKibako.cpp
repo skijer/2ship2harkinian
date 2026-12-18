@@ -151,37 +151,38 @@ void ObjKibako_RandoDraw(Actor* actor, PlayState* play) {
     }
 
     RandoCheckId randoCheckId = Rando::ActorBehavior::GetObjectRandoCheckId(actor);
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
-    switch (randoItemType) {
+    Gfx* hostDisplayList;
+    switch (Rando::ActorBehavior::GetContainerItemType(randoCheckId)) {
         case RITYPE_BOSS_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallBossKeyCrateDL);
+            hostDisplayList = (Gfx*)gSmallBossKeyCrateDL;
             break;
         case RITYPE_HEALTH:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallHeartCrateDL);
+            hostDisplayList = (Gfx*)gSmallHeartCrateDL;
             break;
         case RITYPE_LESSER:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallMinorCrateDL);
+            hostDisplayList = (Gfx*)gSmallMinorCrateDL;
             break;
         case RITYPE_MAJOR:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallMajorCrateDL);
+            hostDisplayList = (Gfx*)gSmallMajorCrateDL;
             break;
         case RITYPE_MASK:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallMaskCrateDL);
+            hostDisplayList = (Gfx*)gSmallMaskCrateDL;
             break;
         case RITYPE_SKULLTULA_TOKEN:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallTokenCrateDL);
+            hostDisplayList = (Gfx*)gSmallTokenCrateDL;
             break;
         case RITYPE_SMALL_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallSmallKeyCrateDL);
+            hostDisplayList = (Gfx*)gSmallSmallKeyCrateDL;
             break;
         case RITYPE_STRAY_FAIRY:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallFairyCrateDL);
+            hostDisplayList = (Gfx*)gSmallFairyCrateDL;
             break;
         default:
-            Gfx_DrawDListOpa(play, (Gfx*)gSmallJunkCrateDL);
+            hostDisplayList = (Gfx*)gSmallJunkCrateDL;
             break;
     }
+    Gfx_DrawDListOpa(play, Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_SMALL_CRATE, randoCheckId,
+                                                                    hostDisplayList));
 }
 
 void ObjKibako2_RandoDraw(Actor* actor, PlayState* play) {
@@ -191,37 +192,38 @@ void ObjKibako2_RandoDraw(Actor* actor, PlayState* play) {
     }
 
     RandoCheckId randoCheckId = Rando::ActorBehavior::GetObjectRandoCheckId(actor);
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
-    switch (randoItemType) {
+    Gfx* hostDisplayList;
+    switch (Rando::ActorBehavior::GetContainerItemType(randoCheckId)) {
         case RITYPE_BOSS_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeBossKeyCrateDL);
+            hostDisplayList = (Gfx*)gLargeBossKeyCrateDL;
             break;
         case RITYPE_HEALTH:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeHeartCrateDL);
+            hostDisplayList = (Gfx*)gLargeHeartCrateDL;
             break;
         case RITYPE_LESSER:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeMinorCrateDL);
+            hostDisplayList = (Gfx*)gLargeMinorCrateDL;
             break;
         case RITYPE_MAJOR:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeMajorCrateDL);
+            hostDisplayList = (Gfx*)gLargeMajorCrateDL;
             break;
         case RITYPE_MASK:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeMaskCrateDL);
+            hostDisplayList = (Gfx*)gLargeMaskCrateDL;
             break;
         case RITYPE_SKULLTULA_TOKEN:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeTokenCrateDL);
+            hostDisplayList = (Gfx*)gLargeTokenCrateDL;
             break;
         case RITYPE_SMALL_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeSmallKeyCrateDL);
+            hostDisplayList = (Gfx*)gLargeSmallKeyCrateDL;
             break;
         case RITYPE_STRAY_FAIRY:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeFairyCrateDL);
+            hostDisplayList = (Gfx*)gLargeFairyCrateDL;
             break;
         default:
-            Gfx_DrawDListOpa(play, (Gfx*)gLargeJunkCrateDL);
+            hostDisplayList = (Gfx*)gLargeJunkCrateDL;
             break;
     }
+    Gfx_DrawDListOpa(play, Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_LARGE_CRATE, randoCheckId,
+                                                                    hostDisplayList));
 }
 
 void Rando::ActorBehavior::InitObjKibakoBehavior() {

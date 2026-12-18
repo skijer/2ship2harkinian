@@ -340,37 +340,38 @@ void ObjTsubo_RandoDraw(Actor* actor, PlayState* play) {
     }
 
     RandoCheckId randoCheckId = Rando::ActorBehavior::GetObjectRandoCheckId(actor);
-    RandoItemType randoItemType = Rando::ActorBehavior::GetContainerItemType(randoCheckId);
-
-    switch (randoItemType) {
+    Gfx* hostDisplayList;
+    switch (Rando::ActorBehavior::GetContainerItemType(randoCheckId)) {
         case RITYPE_BOSS_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotBossKeyDL);
+            hostDisplayList = (Gfx*)gPotBossKeyDL;
             break;
         case RITYPE_HEALTH:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotHeartDL);
+            hostDisplayList = (Gfx*)gPotHeartDL;
             break;
         case RITYPE_LESSER:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotMinorDL);
+            hostDisplayList = (Gfx*)gPotMinorDL;
             break;
         case RITYPE_MAJOR:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotMajorDL);
+            hostDisplayList = (Gfx*)gPotMajorDL;
             break;
         case RITYPE_MASK:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotMaskDL);
+            hostDisplayList = (Gfx*)gPotMaskDL;
             break;
         case RITYPE_SKULLTULA_TOKEN:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotTokenDL);
+            hostDisplayList = (Gfx*)gPotTokenDL;
             break;
         case RITYPE_SMALL_KEY:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotSmallKeyDL);
+            hostDisplayList = (Gfx*)gPotSmallKeyDL;
             break;
         case RITYPE_STRAY_FAIRY:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotFairyDL);
+            hostDisplayList = (Gfx*)gPotFairyDL;
             break;
         default:
-            Gfx_DrawDListOpa(play, (Gfx*)gPotStandardDL);
+            hostDisplayList = (Gfx*)gPotStandardDL;
             break;
     }
+    Gfx_DrawDListOpa(
+        play, Rando::ActorBehavior::GetContainerPartDL(actor, S2H_CONTAINER_PART_POT, randoCheckId, hostDisplayList));
 }
 
 void Rando::ActorBehavior::InitObjTsuboBehavior() {

@@ -49,6 +49,20 @@ void func_80837C78_override(PlayState* play, Player* player) {
     player->stateFlags1 |= (PLAYER_STATE1_400 | PLAYER_STATE1_20000000);
 }
 
+static bool IsOrnateChest(RandoItemType randoItemType) {
+    switch (randoItemType) {
+        case RITYPE_BOSS_KEY:
+        case RITYPE_HEALTH:
+        case RITYPE_MASK:
+        case RITYPE_SKULLTULA_TOKEN:
+        case RITYPE_SMALL_KEY:
+        case RITYPE_STRAY_FAIRY:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void EnBox_RandoPostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, Actor* actor, Gfx** gfx) {
     s32 pad;
     EnBox* enBox = (EnBox*)actor;
@@ -100,27 +114,20 @@ void EnBox_RandoPostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s*
     }
 
     MATRIX_FINALIZE_AND_LOAD((*gfx)++, play->state.gfxCtx);
-    switch (randoItemType) {
-        case RITYPE_BOSS_KEY:
-        case RITYPE_HEALTH:
-        case RITYPE_MASK:
-        case RITYPE_SKULLTULA_TOKEN:
-        case RITYPE_SMALL_KEY:
-        case RITYPE_STRAY_FAIRY:
-            if (limbIndex == OBJECT_BOX_CHEST_LIMB_01) {
-                gSPDisplayList((*gfx)++, (Gfx*)gBoxChestBaseOrnateCopyDL);
-            } else if (limbIndex == OBJECT_BOX_CHEST_LIMB_03) {
-                gSPDisplayList((*gfx)++, (Gfx*)gBoxChestLidOrnateCopyDL);
-            }
-            break;
-        default:
-            if (limbIndex == OBJECT_BOX_CHEST_LIMB_01) {
-                gSPDisplayList((*gfx)++, (Gfx*)gBoxChestBaseCopyDL);
-            } else if (limbIndex == OBJECT_BOX_CHEST_LIMB_03) {
-                gSPDisplayList((*gfx)++, (Gfx*)gBoxChestLidCopyDL);
-            }
-            break;
+    const bool isBody = limbIndex == OBJECT_BOX_CHEST_LIMB_01;
+    if (!isBody && limbIndex != OBJECT_BOX_CHEST_LIMB_03) {
+        return;
     }
+    const bool isOrnate = IsOrnateChest(randoItemType);
+    Gfx* hostDisplayList;
+    if (isBody) {
+        hostDisplayList = isOrnate ? (Gfx*)gBoxChestBaseOrnateCopyDL : (Gfx*)gBoxChestBaseCopyDL;
+    } else {
+        hostDisplayList = isOrnate ? (Gfx*)gBoxChestLidOrnateCopyDL : (Gfx*)gBoxChestLidCopyDL;
+    }
+    const S2HContainerPart part = isBody ? S2H_CONTAINER_PART_CHEST_BODY : S2H_CONTAINER_PART_CHEST_LID;
+    gSPDisplayList((*gfx)++,
+                   Rando::ActorBehavior::GetContainerPartDL(actor, part, (RandoCheckId)ENBOX_RC, hostDisplayList));
 }
 
 void EnBox_RandoDraw(Actor* actor, PlayState* play) {

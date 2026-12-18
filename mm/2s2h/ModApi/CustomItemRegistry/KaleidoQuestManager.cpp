@@ -29,6 +29,7 @@ void FrameInterpolation_RecordCloseChild(void);
 }
 
 static void QuestWheel(PlayState* play);
+static void LeaveSongPoint(PauseContext* pause);
 
 namespace {
 
@@ -145,6 +146,10 @@ bool KaleidoQuestManager_CycleQuestPage(PlayState* play) {
         next = next == pages.end() ? pages.end() : next + 1;
     }
     sShownExtraPage = next == pages.end() ? std::optional<uint16_t>() : std::optional<uint16_t>(*next);
+    auto* pause = &play->pauseCtx;
+    LeaveSongPoint(pause);
+    pause->namedItem = PAUSE_ITEM_NONE;
+    sQuestHold = 0;
     if (sShownExtraPage.has_value()) {
         int first = -1;
         for (int point = 0; point < 25; ++point) {
@@ -153,12 +158,15 @@ bool KaleidoQuestManager_CycleQuestPage(PlayState* play) {
                 break;
             }
         }
-        play->pauseCtx.cursorPoint[PAUSE_QUEST] = play->pauseCtx.cursorSlot[PAUSE_QUEST] = first < 0 ? 0 : first;
-        play->pauseCtx.cursorSpecialPos = first < 0 ? PAUSE_CURSOR_PAGE_RIGHT : 0;
+        pause->cursorPoint[PAUSE_QUEST] = pause->cursorSlot[PAUSE_QUEST] = first < 0 ? 0 : first;
+        pause->cursorSpecialPos = first < 0 ? PAUSE_CURSOR_PAGE_RIGHT : 0;
         const auto* item = first < 0 ? nullptr : FindClaimOnPage(ShownPage(), first);
         CustomItemRegistry_SelectPauseItem(item ? item->key : nullptr);
-        play->pauseCtx.cursorItem[PAUSE_QUEST] = item ? ITEM_CUSTOM : PAUSE_ITEM_NONE;
-        play->pauseCtx.namedItem = PAUSE_ITEM_NONE;
+        pause->cursorItem[PAUSE_QUEST] = item ? ITEM_CUSTOM : PAUSE_ITEM_NONE;
+    } else {
+        pause->cursorPoint[PAUSE_QUEST] = pause->cursorSlot[PAUSE_QUEST] = 0;
+        pause->cursorItem[PAUSE_QUEST] = PAUSE_ITEM_NONE;
+        CustomItemRegistry_SelectPauseItem(nullptr);
     }
     PlayPauseSfx(NA_SE_SY_WIN_SCROLL_RIGHT);
     return true;
@@ -441,14 +449,8 @@ bool KaleidoQuestManager_UpdateExtra(PlayState* play) {
     const int previousSlot = pause->cursorPoint[PAUSE_QUEST];
     if ((input->press.button & BTN_L) && !CVarGetInteger("gDeveloperTools.DebugEnabled", 0) &&
         pause->mainState != PAUSE_MAIN_STATE_SONG_PROMPT) {
-        LeaveSongPoint(pause);
         KaleidoQuestManager_CycleQuestPage(play);
-        pause->namedItem = PAUSE_ITEM_NONE;
-        sQuestHold = 0;
         if (KaleidoQuestManager_IsVanillaPageShown()) {
-            pause->cursorPoint[PAUSE_QUEST] = pause->cursorSlot[PAUSE_QUEST] = 0;
-            pause->cursorItem[PAUSE_QUEST] = PAUSE_ITEM_NONE;
-            CustomItemRegistry_SelectPauseItem(nullptr);
             return true;
         }
     }

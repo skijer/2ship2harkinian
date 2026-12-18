@@ -223,6 +223,7 @@ void RegisterSoulItem(size_t index) {
     randomizer.structSize = sizeof(randomizer);
     randomizer.flags = S2H_CUSTOM_ITEM_RANDO_ADVANCEMENT;
     randomizer.type = S2H_CUSTOM_ITEM_TYPE_ITEM;
+    randomizer.containerStyle = S2H_CONTAINER_STYLE_SOUL;
     randomizer.logicKey = soul.itemKey.c_str();
     randomizer.hintKey = soul.itemKey.c_str();
     S2HCustomItemDefinition definition = {};
