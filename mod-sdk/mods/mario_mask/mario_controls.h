@@ -11,9 +11,7 @@ typedef enum MarioAction {
     MARIO_ACTION_INTERACT,
     MARIO_ACTION_CROUCH,
     MARIO_ACTION_TARGET,
-    MARIO_ACTION_DETRANSFORM,
     MARIO_ACTION_FIRST_PERSON,
-    MARIO_ACTION_ITEM,
     MARIO_ACTION_COUNT
 } MarioAction;
 
@@ -22,6 +20,8 @@ typedef struct MarioBindings {
 } MarioBindings;
 
 void MarioControls_ReadBindings(MarioBindings* bindings);
+// The modifier button that swaps Link and Mario, or 0 when the game has none to give.
+uint32_t MarioControls_GetTransformButton(void);
 void MarioControls_RegisterMenu(const SOHModApi* api);
 
 #endif

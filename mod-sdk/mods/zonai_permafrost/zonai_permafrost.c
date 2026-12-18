@@ -115,6 +115,13 @@ static bool HasMagic(s16 amount) {
            gSaveContext.save.saveInfo.playerData.magic >= amount;
 }
 
+static void SpendMagic(s16 amount) {
+    if (CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI)) {
+        return;
+    }
+    gSaveContext.save.saveInfo.playerData.magic -= amount;
+}
+
 // MM's timers count osGetTime against timerPausedOsTimes; growing it by each stopped frame keeps them still. Frames
 // MM pauses itself (menus, messages) are skipped, since Interface_DrawTimers adds those on its own.
 static void HoldHudTimers(PlayState* play) {
@@ -149,7 +156,7 @@ static void StopTime(Player* player, PlayState* play) {
         Audio_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
-    gSaveContext.save.saveInfo.playerData.magic -= ZONAI_MAGIC_TO_START;
+    SpendMagic(ZONAI_MAGIC_TO_START);
     sApi->RequestTimeControl(ZONAI_KEY, ZONAI_TIME_PRIORITY, 0.0f, true);
     sIsTimeStopped = true;
     sStoppedFrames = 0;
@@ -191,7 +198,7 @@ static void KeepTimeStopped(Player* player, PlayState* play) {
             StartTime(player, play);
             return;
         }
-        gSaveContext.save.saveInfo.playerData.magic -= ZONAI_MAGIC_PER_DRAIN;
+        SpendMagic(ZONAI_MAGIC_PER_DRAIN);
     }
     bool isFlickering = !HasMagic(ZONAI_LOW_MAGIC) && (play->gameplayFrames % 4) < 2;
     if (isFlickering) {

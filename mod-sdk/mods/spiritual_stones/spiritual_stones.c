@@ -138,7 +138,7 @@ static const S2HModRequirements sRequirements = { sizeof(S2HModRequirements), sR
 
 static const S2HModApi* sApi;
 static SavedState sSaved;
-static uint8_t sDisabledSpeedMask;
+static uint8_t sDisabledSpeedMask = (1u << STONE_MAX) - 1;
 static int16_t sStatueActorId = -1;
 static bool sHasOwlStatue;
 static bool sHasJewelModel;
@@ -170,7 +170,7 @@ static void LoadState(void) {
         sSaved.warp[stone].sceneId = -1;
     }
     sApi->StorageGet(MOD_NAME, STORAGE_FIELD, &sSaved, sizeof(sSaved));
-    sDisabledSpeedMask = 0;
+    sDisabledSpeedMask = (1u << STONE_MAX) - 1;
     sApi->StorageGet(MOD_NAME, STORAGE_PASSIVES_FIELD, &sDisabledSpeedMask, sizeof(sDisabledSpeedMask));
 }
 

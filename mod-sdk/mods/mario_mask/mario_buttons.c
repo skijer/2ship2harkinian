@@ -1,6 +1,10 @@
 #include "mario_buttons.h"
 
+#include <string.h>
+
 #include "mario_controls.h"
+#include "mario_item.h"
+#include "mario_native_items.h"
 #include "mario_powers.h"
 
 typedef struct ItemButton {
@@ -24,28 +28,32 @@ void MarioButtons_Register(const SOHModApi* api) {
     sApi = api;
 }
 
-// Mario has no hands for the game's own items; only his caps work. The mask comes off from its page or with
-// Detransform.
-bool MarioButtons_Update(PlayState* play) {
-    const uint16_t pressed = play->state.input[0].press.button;
-    MarioBindings bindings;
+// Of the game's own items Mario only uses the ocarina and the bottles. The mask comes off with its own button,
+// the transform button or from its page.
+bool MarioButtons_Update(PlayState* play, Player* player) {
+    const uint32_t pressed = play->state.input[0].press.button;
 
-    MarioControls_ReadBindings(&bindings);
-    if (pressed & bindings.buttons[MARIO_ACTION_DETRANSFORM]) {
+    if (pressed & MarioControls_GetTransformButton()) {
         sApi->SetActiveForm(NULL);
         return false;
     }
     for (int32_t index = 0; index < ARRAY_COUNT(kItemButtons); index++) {
         const ItemButton* entry = &kItemButtons[index];
 
-        if (!(pressed & entry->button) || !(bindings.buttons[MARIO_ACTION_ITEM] & entry->button)) {
+        if (!(pressed & entry->button)) {
             continue;
         }
 
         const char* key = sApi->GetEquippedCustomItem(entry->itemButton);
 
+        if (key != NULL && strcmp(key, MARIO_MASK_KEY) == 0) {
+            sApi->SetActiveForm(NULL);
+            return false;
+        }
         if (key != NULL) {
-            MarioPowers_UseCap(play, key);
+            MarioPowers_Use(play, player, key);
+        } else if (MarioNativeItems_Use(play, player, entry->itemButton)) {
+            return false;
         }
     }
     return true;

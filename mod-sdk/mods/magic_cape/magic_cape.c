@@ -279,8 +279,8 @@ static void UpdateStrand(Vec3f* actorPos, CapeStrand* strand, CapeStrand* neighb
         const f32 x = ((pos->x + vel->x) - prev->x) + (backSway.x + sideSway.x);
         const f32 y = ((pos->y + vel->y) - prev->y) + CAPE_GRAVITY;
         const f32 z = ((pos->z + vel->z) - prev->z) + (backSway.z + sideSway.z);
-        const f32 yaw = Math_Atan2F(z, x);
-        const f32 pitch = -Math_Atan2F(sqrtf(SQ(x) + SQ(z)), y);
+        const f32 yaw = Math_Atan2F_XY(z, x);
+        const f32 pitch = -Math_Atan2F_XY(sqrtf(SQ(x) + SQ(z)), y);
         strand->rotations[i - 1].x = pitch;
 
         delta.x = 0.0f;
@@ -298,7 +298,7 @@ static void UpdateStrand(Vec3f* actorPos, CapeStrand* strand, CapeStrand* neighb
         if (sqrtf(SQ(xDiff) + SQ(zDiff)) < sDistMult[i] * CAPE_MIN_DIST) {
             delta.x = 0.0f;
             delta.z = CAPE_MIN_DIST * sDistMult[i];
-            Matrix_RotateYF(Math_Atan2F(zDiff, xDiff), MTXMODE_NEW);
+            Matrix_RotateYF(Math_Atan2F_XY(zDiff, xDiff), MTXMODE_NEW);
             Matrix_MultVec3f(&delta, &step);
             pos->x = actorPos->x + step.x;
             pos->z = actorPos->z + step.z;
@@ -309,7 +309,7 @@ static void UpdateStrand(Vec3f* actorPos, CapeStrand* strand, CapeStrand* neighb
         vel->y = (pos->y - old.y) * CAPE_DAMPING;
         vel->z = (pos->z - old.z) * CAPE_DAMPING;
         ClampVelocity(vel);
-        strand->rotations[i - 1].y = Math_Atan2F(pos->z - neighbor->joints[i].z, pos->x - neighbor->joints[i].x);
+        strand->rotations[i - 1].y = Math_Atan2F_XY(pos->z - neighbor->joints[i].z, pos->x - neighbor->joints[i].x);
     }
     strand->rotations[CAPE_JOINTS - 1] = strand->rotations[CAPE_JOINTS - 2];
 }
@@ -354,13 +354,13 @@ static void SimulateCloth(Player* player) {
     const f32 yDiff = left->y - right->y;
     const f32 zDiff = left->z - right->z;
     const Vec3f midpoint = { right->x + xDiff * 0.5f, right->y + yDiff * 0.5f, right->z + zDiff * 0.5f };
-    const f32 yaw = Math_Atan2F(zDiff, xDiff);
+    const f32 yaw = Math_Atan2F_XY(zDiff, xDiff);
     const f32 halfSpan = sqrtf(SQ(xDiff) + SQ(yDiff) + SQ(zDiff)) * 0.5f;
     const f32 speed = sRemoteCapeVertices != NULL ? sRemoteCapeSpeed : player->actor.speed;
     const f32 minY = player->actor.world.pos.y + CAPE_FLOOR_OFFSET;
 
     Matrix_RotateYF(yaw, MTXMODE_NEW);
-    Matrix_RotateXF(-Math_Atan2F(sqrtf(SQ(xDiff) + SQ(zDiff)), yDiff), MTXMODE_APPLY);
+    Matrix_RotateXF(-Math_Atan2F_XY(sqrtf(SQ(xDiff) + SQ(zDiff)), yDiff), MTXMODE_APPLY);
     sCloth.baseYaw = yaw - M_PIf / 2.0f;
 
     for (s16 i = 0; i < CAPE_STRANDS; i++) {

@@ -23,13 +23,16 @@
 #define MARIO_STATE1_GETTING_ITEM PLAYER_STATE1_400
 #define MARIO_STATE1_IN_ITEM_CS PLAYER_STATE1_10000000
 #define MARIO_STATE1_SWIMMING PLAYER_STATE1_8000000
+#define MARIO_IS_HUMAN(player) ((player)->transformation == PLAYER_FORM_HUMAN)
 #define MARIO_ITEM_BUTTON_DRIGHT 5
+#define MARIO_IS_RANDO (gSaveContext.save.shipSaveInfo.saveType == SAVETYPE_RANDO)
 #define MARIO_PLAYER_HEALTH (gSaveContext.save.saveInfo.playerData.health)
 #define MARIO_PLAYER_HEALTH_CAPACITY (gSaveContext.save.saveInfo.playerData.healthCapacity)
 #define MARIO_CONSUME_MAGIC(play, amount) Magic_Consume(play, amount, MAGIC_CONSUME_NOW)
 #define MARIO_ITEM_BUTTON_DLEFT 6
 #define MARIO_ITEM_BUTTON_DDOWN 7
 #define MARIO_ITEM_BUTTON_DUP 8
+#define MARIO_GAMEPLAY_KEEP GAMEPLAY_KEEP
 #else
 #include "align_asset_macro.h"
 #include "functions.h"
@@ -53,13 +56,16 @@
 #define MARIO_STATE1_GETTING_ITEM PLAYER_STATE1_GETTING_ITEM
 #define MARIO_STATE1_IN_ITEM_CS PLAYER_STATE1_IN_ITEM_CS
 #define MARIO_STATE1_SWIMMING PLAYER_STATE1_IN_WATER
+#define MARIO_IS_HUMAN(player) true
 #define MARIO_ITEM_BUTTON_DUP 4
+#define MARIO_IS_RANDO IS_RANDO
 #define MARIO_PLAYER_HEALTH (gSaveContext.health)
 #define MARIO_PLAYER_HEALTH_CAPACITY (gSaveContext.healthCapacity)
 #define MARIO_CONSUME_MAGIC(play, amount) Magic_RequestChange(play, amount, MAGIC_CONSUME_NOW)
 #define MARIO_ITEM_BUTTON_DDOWN 5
 #define MARIO_ITEM_BUTTON_DLEFT 6
 #define MARIO_ITEM_BUTTON_DRIGHT 7
+#define MARIO_GAMEPLAY_KEEP OBJECT_GAMEPLAY_KEEP
 #endif
 
 #endif

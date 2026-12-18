@@ -27,6 +27,8 @@ extern HOST_DATA void Player_Action_SlideOnSlope(Player* player, PlayState* play
 bool Player_IsZTargeting(Player* player);
 bool Player_CanUpdateItems(Player* player);
 void func_808369F4(Player* player, PlayState* play);
+void Player_Anim_PlayLoopMorph(PlayState* play, Player* player, PlayerAnimationHeader* anim);
+PlayerAnimationHeader* Player_GetIdleAnim(Player* player);
 void func_80836B3C(PlayState* play, Player* player, f32 arg2);
 s32 func_80839A84(PlayState* play, Player* player);
 void func_80839860(Player* player, PlayState* play, s32 controlStickDirection);
@@ -34,6 +36,8 @@ void func_808395F0(PlayState* play, Player* player, PlayerMeleeWeaponAnimation m
                    f32 yVelocity);
 
 static const S2HModApi* sApi;
+static f32 sStrideSpeed;
+static s16 sStrideHeading;
 
 static bool IsWorn(void) {
     return CustomEquipRegistry_IsWorn(CLIMB_BOOTS_KEY);
@@ -49,35 +53,46 @@ static bool IsOnSteepSlope(Player* player, PlayState* play) {
     return floor != NULL && SurfaceType_GetFloorEffect(&play->colCtx, floor, player->actor.floorBgId) == FLOOR_EFFECT_1;
 }
 
+static bool IsLocalWearer(Player* player) {
+    return gPlayState != NULL && player == GET_PLAYER(gPlayState) && IsWorn();
+}
+
 static void KeepGripOnIce(bool* should, va_list args) {
     Player* player = va_arg(args, Player*);
-    PlayState* play = gPlayState;
 
-    if (!IsWorn() || play == NULL || !IsGrounded(player) || player->actor.floorPoly == NULL) {
+    if (!IsLocalWearer(player) || !IsGrounded(player) || player->actor.floorPoly == NULL) {
         return;
     }
-    if (SurfaceType_GetFloorType(&play->colCtx, player->actor.floorPoly, player->actor.floorBgId) == FLOOR_TYPE_5) {
+    if (SurfaceType_GetFloorType(&gPlayState->colCtx, player->actor.floorPoly, player->actor.floorBgId) ==
+        FLOOR_TYPE_5) {
         *should = false;
     }
 }
 
-static void KeepFootingOnSlopes(Player* player) {
-    PlayState* play = gPlayState;
-
-    if (play == NULL || !IsWorn() || !IsGrounded(player)) {
+static void RememberStride(Player* player) {
+    if (!IsLocalWearer(player)) {
         return;
     }
-    if (player->actionFunc == Player_Action_SlideOnSlope) {
-        f32 speed = player->speedXZ;
-        s16 heading = player->yaw;
-
-        func_808369F4(player, play);
-        player->speedXZ = speed;
-        player->yaw = heading;
+    if (player->actionFunc != Player_Action_SlideOnSlope) {
+        sStrideSpeed = player->speedXZ;
+        sStrideHeading = player->yaw;
     }
-    if (IsOnSteepSlope(player, play)) {
+    if (IsGrounded(player) && IsOnSteepSlope(player, gPlayState)) {
         player->pushedSpeed = 0.0f;
     }
+}
+
+// Scene collision starts the slide, and its speed and heading, before the action runs: undo it before it moves Link.
+static void CancelSlopeSlide(bool* should, va_list args) {
+    Player* player = va_arg(args, Player*);
+
+    if (!*should || !IsLocalWearer(player) || player->actionFunc != Player_Action_SlideOnSlope) {
+        return;
+    }
+    func_808369F4(player, gPlayState);
+    Player_Anim_PlayLoopMorph(gPlayState, player, Player_GetIdleAnim(player));
+    player->speedXZ = sStrideSpeed;
+    player->yaw = sStrideHeading;
 }
 
 static bool StartSlopeJump(Player* player, PlayState* play) {
@@ -374,8 +389,9 @@ S2H_MOD_EXPORT void ModInit(void) {
         return;
     }
 
-    S2H_REGISTER_HOOK(sApi, OnPlayerUpdate, KeepFootingOnSlopes);
+    S2H_REGISTER_HOOK(sApi, OnPlayerUpdate, RememberStride);
     S2H_REGISTER_HOOK(sApi, OnPlayerPostLimbDraw, DrawClimbBootsOnFeet);
     S2H_REGISTER_HOOK_FOR_ID(sApi, OnPlayerActionHandler, SOH_PLAYER_ACTION_ZTARGET_A, JumpFromSteepSlope);
     sApi->RegisterVB(VB_SET_STATIC_FLOOR_TYPE, KeepGripOnIce);
+    sApi->RegisterVB(VB_EXECUTE_PLAYER_ACTION_FUNC, CancelSlopeSlide);
 }

@@ -12,20 +12,10 @@ void MarioForm_Register(const SOHModApi* api) {
     form.kind = SOH_FORM_KIND_TAKEOVER;
     form.item = MARIO_MASK_KEY;
     form.motionScale = 1.0f;
+    form.ocarinaInstrument = OCARINA_INSTRUMENT_PIANO;
     form.onEnter = MarioBody_Enter;
     form.onExit = MarioBody_Exit;
     form.update = MarioBody_Update;
     form.draw = MarioBody_Draw;
     api->RegisterForm(&form);
-}
-
-bool MarioForm_GetPeerColor(const SOHModApi* api, Player* player, Color_RGB8* color) {
-    const uint32_t peerId = api->GetNetPeerIdForActor(&player->actor);
-    SOHNetPeer peer = { sizeof(SOHNetPeer) };
-
-    if (peerId == 0 || !api->FindNetPeer(peerId, &peer)) {
-        return false;
-    }
-    *color = peer.color;
-    return true;
 }

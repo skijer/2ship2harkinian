@@ -24,7 +24,6 @@
 #define WHIP_ARRIVE_DISTANCE 30.0f
 #define WHIP_TORCH_REACH 40.0f
 #define WHIP_TORCH_GRIP_HEIGHT 30.0f
-#define WHIP_ENEMY_REACH 25.0f
 #define WHIP_TARGET_REACH 30.0f
 #define WHIP_STUN_FRAMES 60
 #define WHIP_PULL_SPEED 15.0f
@@ -118,7 +117,7 @@ static ColliderCylinderInit sLashColliderInit = {
     },
     {
         ELEM_MATERIAL_UNK2,
-        { DMG_ZORA_BOOMERANG, 0x00, WHIP_DAMAGE },
+        { DMG_HOOKSHOT, 0x00, WHIP_DAMAGE },
         { 0, 0, 0 },
         ATELEM_ON | ATELEM_SFX_NORMAL,
         ACELEM_NONE,
@@ -162,9 +161,12 @@ static u8 sPhase;
 static u8 sAnimatedPhase;
 static s16 sLashTimer;
 static s16 sLashYaw;
-static s16 sLashPitch;
+static Vec3f sLashStep;
+static u32 sAimButtons;
 static Vec3f sTipPos;
 static Vec3f sAnchorPos;
+static Vec3f sAutoAnchor;
+static bool sHasAutoAnchor;
 static f32 sSwingAngle;
 static f32 sSwingVelocity;
 static f32 sRopeLength;
@@ -194,13 +196,14 @@ void Player_Anim_PlayLoop(PlayState* play, Player* player, PlayerAnimationHeader
 PlayerAnimationHeader* Player_GetIdleAnim(Player* player);
 
 static u32 FindEquippedButtonMask(void) {
+    u32 mask = 0;
     for (u8 button = 0; button < S2H_ITEM_BUTTON_COUNT; button++) {
         const char* equipped = sApi->GetEquippedCustomItem(button);
         if (equipped != NULL && strcmp(equipped, WHIP_KEY) == 0) {
-            return sItemButtons[button];
+            mask |= sItemButtons[button];
         }
     }
-    return 0;
+    return mask;
 }
 
 static void ExpandBounds(Vec3f* min, Vec3f* max, Vec3i* vertex) {
@@ -345,13 +348,16 @@ static void HoldStill(Player* player) {
 
 static void StartLash(Player* player, PlayState* play, s16 yaw, s16 pitch) {
     sLashYaw = yaw;
-    sLashPitch = pitch;
+    f32 horizontalSpeed = Math_CosS(pitch) * WHIP_EXTEND_SPEED;
+    sLashStep = (Vec3f){ Math_SinS(yaw) * horizontalSpeed, -Math_SinS(pitch) * WHIP_EXTEND_SPEED,
+                         Math_CosS(yaw) * horizontalSpeed };
     FaceYaw(player, sLashYaw);
     sTipPos = player->bodyPartsPos[PLAYER_BODYPART_RIGHT_HAND];
     sLashTimer = WHIP_LASH_FRAMES;
     sPhase = WHIP_LASHING;
     sAnimatedPhase = WHIP_IDLE;
-    Audio_PlaySfx_AtPos(&player->actor.world.pos, NA_SE_IT_SWORD_SWING);
+    sLashCollider.base.atFlags &= ~(AT_HIT | AT_BOUNCED);
+    Actor_PlaySfx(&player->actor, NA_SE_IT_SWORD_SWING);
 }
 
 static bool IsWhipTarget(Actor* actor) {
@@ -399,7 +405,7 @@ static void MarkSelection(Player* player, PlayState* play) {
 }
 
 // Beams and bars are geometry, not actors, so the lash probes a few climbs ahead for one it can bite into.
-static bool FindGraspablePitch(Player* player, PlayState* play, s16* pitch) {
+static bool FindAutoAnchor(Player* player, PlayState* play, s16* pitch, Vec3f* anchor) {
     static const s16 sProbePitches[] = { -0x2000, -0x2C00, -0x1400, -0x3800 };
     Vec3f hand = player->bodyPartsPos[PLAYER_BODYPART_RIGHT_HAND];
     s16 yaw = player->actor.shape.rot.y;
@@ -415,6 +421,9 @@ static bool FindGraspablePitch(Player* player, PlayState* play, s16* pitch) {
         if (BgCheck_EntityLineTest1(&play->colCtx, &hand, &end, &hit, &poly, true, true, true, true, &bgId) &&
             IsGraspable(play, poly, bgId)) {
             *pitch = sProbePitches[i];
+            if (anchor != NULL) {
+                *anchor = hit;
+            }
             return true;
         }
     }
@@ -428,7 +437,7 @@ static void AdvanceTip(Player* player) {
         f32 distance = Math_Vec3f_DistXYZ(&sTipPos, &target->focus.pos);
 
         if (distance > 1.0f) {
-            f32 step = WHIP_EXTEND_SPEED / distance;
+            f32 step = MIN(1.0f, WHIP_EXTEND_SPEED / distance);
             sTipPos.x += (target->focus.pos.x - sTipPos.x) * step;
             sTipPos.y += (target->focus.pos.y - sTipPos.y) * step;
             sTipPos.z += (target->focus.pos.z - sTipPos.z) * step;
@@ -436,9 +445,9 @@ static void AdvanceTip(Player* player) {
         sLashYaw = Math_Vec3f_Yaw(&player->actor.world.pos, &target->world.pos);
         return;
     }
-    sTipPos.x += Math_SinS(sLashYaw) * Math_CosS(sLashPitch) * WHIP_EXTEND_SPEED;
-    sTipPos.y -= Math_SinS(sLashPitch) * WHIP_EXTEND_SPEED;
-    sTipPos.z += Math_CosS(sLashYaw) * Math_CosS(sLashPitch) * WHIP_EXTEND_SPEED;
+    sTipPos.x += sLashStep.x;
+    sTipPos.y += sLashStep.y;
+    sTipPos.z += sLashStep.z;
 }
 
 static void AimAction(Player* player, PlayState* play);
@@ -460,24 +469,53 @@ static void StopAiming(Player* player, PlayState* play) {
     }
 }
 
-static bool ShouldLeaveAim(Player* player, PlayState* play) {
-    return (play->state.input[0].press.button & (BTN_CUP | BTN_B | BTN_A)) || player->invincibilityTimer < 0 ||
-           Player_IsZTargeting(player) || (player->stateFlags1 & PLAYER_STATE1_8000000);
-}
-
 static void AimAction(Player* player, PlayState* play) {
-    if (ShouldLeaveAim(player, play)) {
-        StopAiming(player, play);
-        func_8083B1A0(player, play);
-        return;
-    }
-    Z64Aiming_Update(player, play);
     Player_StopHorizontalMovement(player);
     PlayerAnimation_Update(play, &player->skelAnime);
     Player_UpdateUpperBody(player, play);
 }
 
 static void HoldSwingAnimation(Player* player, PlayState* play);
+
+static bool HasRoomToHang(Player* player, const Vec3f* anchor) {
+    return anchor->y - player->actor.floorHeight >= WHIP_HANG_CLEARANCE + WHIP_MIN_ROPE_LENGTH;
+}
+
+static bool FindAimedSurface(Player* player, PlayState* play, Vec3f* point, bool* canHang) {
+    s16 yaw;
+    s16 pitch;
+    Z64Aiming_GetDirection(player, &yaw, &pitch);
+    Vec3f start = player->actor.focus.pos;
+    f32 horizontalReach = Math_CosS(pitch) * WHIP_REACH;
+    Vec3f end = { start.x + Math_SinS(yaw) * horizontalReach,
+                  start.y - Math_SinS(pitch) * WHIP_REACH,
+                  start.z + Math_CosS(yaw) * horizontalReach };
+    CollisionPoly* poly = NULL;
+    s32 bgId;
+    if (!BgCheck_EntityLineTest1(&play->colCtx, &start, &end, point, &poly, true, true, true, true, &bgId)) {
+        return false;
+    }
+    if (canHang == NULL) {
+        return true;
+    }
+
+    Vec3f hand = player->bodyPartsPos[PLAYER_BODYPART_RIGHT_HAND];
+    f32 distance = Math_Vec3f_DistXYZ(&hand, point);
+    *canHang = false;
+    if (distance <= 0.0f || distance >= WHIP_REACH || !HasRoomToHang(player, point)) {
+        return true;
+    }
+    // Check from the hand as well as the view so the blue marker can't promise a latch through an obstacle.
+    f32 step = WHIP_REACH / distance;
+    end = (Vec3f){ hand.x + (point->x - hand.x) * step, hand.y + (point->y - hand.y) * step,
+                   hand.z + (point->z - hand.z) * step };
+    Vec3f handHit;
+    if (BgCheck_EntityLineTest1(&play->colCtx, &hand, &end, &handHit, &poly, true, true, true, true, &bgId) &&
+        Math_Vec3f_DistXYZ(&handHit, point) < 2.0f && IsGraspable(play, poly, bgId)) {
+        *canHang = true;
+    }
+    return true;
+}
 
 static bool StartSwing(Player* player, PlayState* play, Vec3f* anchor) {
     f32 dx = player->actor.world.pos.x - anchor->x;
@@ -486,10 +524,10 @@ static bool StartSwing(Player* player, PlayState* play, Vec3f* anchor) {
     f32 reach = sqrtf(SQ(dx) + SQ(dz));
     f32 room = anchor->y - player->actor.floorHeight - WHIP_HANG_CLEARANCE;
 
-    sRopeLength = MIN(WHIP_ROPE_LENGTH, room);
-    if (sRopeLength < WHIP_MIN_ROPE_LENGTH) {
+    if (!HasRoomToHang(player, anchor)) {
         return false;
     }
+    sRopeLength = MIN(WHIP_ROPE_LENGTH, room);
     sSwingAngle = drop > 0.1f ? Math_Atan2F_XY(drop, reach) : WHIP_MAX_SWING_ANGLE * 0.5f;
     sAnchorPos = *anchor;
     sSwingYaw = Math_Atan2S_XY(dz, dx);
@@ -506,20 +544,6 @@ static Actor* FindTorchStandAt(PlayState* play, Vec3f* pos) {
         if (actor->update != NULL && actor->id == ACTOR_OBJ_SYOKUDAI &&
             Math_Vec3f_DistXYZ(pos, &actor->world.pos) < WHIP_TORCH_REACH) {
             return actor;
-        }
-    }
-    return NULL;
-}
-
-static Actor* FindEnemyAt(PlayState* play, Vec3f* pos) {
-    static const u8 sHostileCategories[] = { ACTORCAT_ENEMY, ACTORCAT_BOSS };
-
-    for (u32 i = 0; i < ARRAY_COUNT(sHostileCategories); i++) {
-        for (Actor* actor = play->actorCtx.actorLists[sHostileCategories[i]].first; actor != NULL;
-             actor = actor->next) {
-            if (actor->update != NULL && Math_Vec3f_DistXYZ(pos, &actor->world.pos) < WHIP_ENEMY_REACH) {
-                return actor;
-            }
         }
     }
     return NULL;
@@ -583,29 +607,27 @@ static bool CatchOnTorchStand(Player* player, PlayState* play) {
     return true;
 }
 
-static bool CatchEnemy(PlayState* play) {
-    Actor* enemy = (sLashCollider.base.atFlags & AT_HIT) ? sLashCollider.base.at : NULL;
-
-    sLashCollider.base.atFlags &= ~AT_HIT;
-    if (enemy == NULL || enemy->update == NULL) {
-        enemy = FindEnemyAt(play, &sTipPos);
-    }
-    if (enemy == NULL) {
+static bool ResolveLashHit(void) {
+    u8 flags = sLashCollider.base.atFlags;
+    if (!(flags & AT_HIT)) {
         return false;
     }
-    StrikeEnemy(enemy);
+    Actor* hit = sLashCollider.base.at;
+    sLashCollider.base.atFlags &= ~(AT_HIT | AT_BOUNCED);
+    if (!(flags & AT_BOUNCED) && hit != NULL && hit->update != NULL &&
+        (hit->category == ACTORCAT_ENEMY || hit->category == ACTORCAT_BOSS)) {
+        StrikeEnemy(hit);
+    } else {
+        sPhase = WHIP_RETRACTING;
+    }
     return true;
 }
 
 // The tip homes on the target's focus, which sits well above the feet the generic catches measure from.
 static bool CatchLashTarget(Player* player, PlayState* play) {
-    if (sLashTarget == NULL || sLashTarget->update == NULL ||
+    if (sLashTarget == NULL || sLashTarget->update == NULL || sLashTarget->id != ACTOR_OBJ_SYOKUDAI ||
         Math_Vec3f_DistXYZ(&sTipPos, &sLashTarget->focus.pos) > WHIP_TARGET_REACH) {
         return false;
-    }
-    if (sLashTarget->id != ACTOR_OBJ_SYOKUDAI) {
-        StrikeEnemy(sLashTarget);
-        return true;
     }
     Vec3f grip = { sLashTarget->world.pos.x, sLashTarget->world.pos.y + WHIP_TORCH_GRIP_HEIGHT,
                    sLashTarget->world.pos.z };
@@ -619,6 +641,13 @@ static void UpdateLashing(Player* player, PlayState* play) {
     Vec3f previousTip = sTipPos;
 
     HoldStill(player);
+    if (ResolveLashHit()) {
+        return;
+    }
+    if (sLashTimer <= 0) {
+        sPhase = WHIP_RETRACTING;
+        return;
+    }
     AdvanceTip(player);
     FaceYaw(player, sLashYaw);
     sLashCollider.dim.pos.x = (s16)sTipPos.x;
@@ -626,13 +655,11 @@ static void UpdateLashing(Player* player, PlayState* play) {
     sLashCollider.dim.pos.z = (s16)sTipPos.z;
     sLashCollider.base.atFlags |= AT_ON | AT_TYPE_PLAYER;
     if (CatchLashTarget(player, play) || CatchOnGeometry(player, play, &previousTip) ||
-        CatchOnTorchStand(player, play) || CatchEnemy(play)) {
+        CatchOnTorchStand(player, play)) {
         return;
     }
     CollisionCheck_SetAT(play, &play->colChkCtx, &sLashCollider.base);
-    if (--sLashTimer <= 0) {
-        sPhase = WHIP_RETRACTING;
-    }
+    --sLashTimer;
 }
 
 static void UpdatePulling(Player* player) {
@@ -658,7 +685,11 @@ static void UpdatePulling(Player* player) {
     sPulledEnemy->world.pos.y += (destination.y - sPulledEnemy->world.pos.y) * step;
     sPulledEnemy->world.pos.z += (destination.z - sPulledEnemy->world.pos.z) * step;
     sPulledEnemy->speed = 0.0f;
-    Actor_PlaySfx_Flagged2(&player->actor, NA_SE_IT_HOOKSHOT_CHAIN);
+    Audio_PlaySfx_AtPos(&player->actor.projectedPos, NA_SE_IT_HOOKSHOT_CHAIN - SFX_FLAG);
+}
+
+static void StopWhipChain(Player* player) {
+    AudioSfx_StopByPosAndId(&player->actor.projectedPos, NA_SE_IT_HOOKSHOT_CHAIN - SFX_FLAG);
 }
 
 static void UpdateRetracting(Player* player) {
@@ -668,6 +699,7 @@ static void UpdateRetracting(Player* player) {
     if (distance < WHIP_ARRIVE_DISTANCE) {
         sTipPos = *hand;
         sPhase = WHIP_COILED;
+        StopWhipChain(player);
         Audio_PlaySfx_AtPos(&player->actor.world.pos, NA_SE_PL_CATCH_BOOMERANG);
         return;
     }
@@ -676,7 +708,7 @@ static void UpdateRetracting(Player* player) {
     sTipPos.x += (hand->x - sTipPos.x) * step;
     sTipPos.y += (hand->y - sTipPos.y) * step;
     sTipPos.z += (hand->z - sTipPos.z) * step;
-    Actor_PlaySfx_Flagged2(&player->actor, NA_SE_IT_HOOKSHOT_CHAIN);
+    Audio_PlaySfx_AtPos(&player->actor.projectedPos, NA_SE_IT_HOOKSHOT_CHAIN - SFX_FLAG);
 }
 
 static void AnimateArm(Player* player, PlayState* play) {
@@ -700,30 +732,8 @@ static void AnimateArm(Player* player, PlayState* play) {
 }
 
 static int32_t UpdateWhipInHand(Player* player, PlayState* play) {
-    if (player->invincibilityTimer < 0 && sPhase != WHIP_SWINGING) {
-        sPhase = WHIP_COILED;
-    }
-    switch (sPhase) {
-        case WHIP_COILED:
-            sTipPos = player->bodyPartsPos[PLAYER_BODYPART_RIGHT_HAND];
-            return 0;
-        case WHIP_AIMING:
-            sTipPos = player->bodyPartsPos[PLAYER_BODYPART_RIGHT_HAND];
-            break;
-        case WHIP_LASHING:
-            UpdateLashing(player, play);
-            break;
-        case WHIP_PULLING:
-            UpdatePulling(player);
-            break;
-        case WHIP_RETRACTING:
-            UpdateRetracting(player);
-            break;
-        case WHIP_SWINGING:
-            return 1;
-        default:
-            sPhase = WHIP_COILED;
-            return 0;
+    if (sPhase == WHIP_IDLE || sPhase == WHIP_COILED) {
+        return 0;
     }
     AnimateArm(player, play);
     return 1;
@@ -763,7 +773,7 @@ static void ReleaseSwing(Player* player, PlayState* play, WhipRelease release, f
     player->actor.gravity = -1.0f;
     sPhase = WHIP_COILED;
     DestroySwingCamera(play);
-    AudioSfx_StopById(NA_SE_IT_HOOKSHOT_CHAIN);
+    StopWhipChain(player);
     if (release == WHIP_RELEASE_JUMPSLASH && HasSwordOnB(player)) {
         sPhase = WHIP_IDLE;
         ReleaseIntoJumpSlash(player, play, forwardSpeed, lift);
@@ -854,7 +864,7 @@ static void DropFromSwing(Player* player, PlayState* play) {
     player->actor.gravity = -1.0f;
     sPhase = WHIP_COILED;
     DestroySwingCamera(play);
-    AudioSfx_StopById(NA_SE_IT_HOOKSHOT_CHAIN);
+    StopWhipChain(player);
     player->skelAnime.playSpeed = 1.0f;
     Player_Anim_PlayLoop(play, player, Player_GetIdleAnim(player));
 }
@@ -917,25 +927,8 @@ static void LashAtWill(Player* player, PlayState* play) {
         StartLash(player, play, Math_Vec3f_Yaw(&player->actor.world.pos, &sLashTarget->world.pos), 0);
         return;
     }
-    FindGraspablePitch(player, play, &pitch);
+    FindAutoAnchor(player, play, &pitch, NULL);
     StartLash(player, play, player->actor.shape.rot.y, pitch);
-}
-
-static void AimOrLash(Player* player, PlayState* play) {
-    if (sPhase == WHIP_AIMING) {
-        s16 yaw;
-        s16 pitch;
-
-        Z64Aiming_GetDirection(player, &yaw, &pitch);
-        StopAiming(player, play);
-        sLashTarget = NULL;
-        StartLash(player, play, yaw, pitch);
-        func_8083B1A0(player, play);
-        return;
-    }
-    if (sPhase == WHIP_COILED) {
-        LashAtWill(player, play);
-    }
 }
 
 static void PutWhipAway(Player* player, PlayState* play) {
@@ -950,12 +943,13 @@ static void PutWhipAway(Player* player, PlayState* play) {
     }
     DestroySwingCamera(play);
     sLashCollider.base.atFlags &= ~(AT_ON | AT_HIT);
+    sAimButtons = 0;
     sPulledEnemy = NULL;
     sSelection = NULL;
     sLashTarget = NULL;
     sIsLashPending = false;
     sPhase = WHIP_IDLE;
-    AudioSfx_StopById(NA_SE_IT_HOOKSHOT_CHAIN);
+    StopWhipChain(player);
 }
 
 static bool IsChangingHeldItem(Player* player) {
@@ -973,8 +967,8 @@ static void RunPendingWhipAction(Player* player, PlayState* play) {
     if (player->heldItemAction != PLAYER_IA_CUSTOM) {
         return;
     }
-    if (sPhase == WHIP_COILED || sPhase == WHIP_AIMING) {
-        AimOrLash(player, play);
+    if (sPhase == WHIP_COILED) {
+        LashAtWill(player, play);
     }
 }
 
@@ -982,19 +976,41 @@ static void RequestWhipAction(Player* player, PlayState* play) {
     sIsLashPending = true;
 }
 
-static void AimOnCUp(Player* player, PlayState* play) {
-    if (sPhase != WHIP_COILED || player->heldItemAction != PLAYER_IA_CUSTOM || IsChangingHeldItem(player) ||
-        !(play->state.input[0].press.button & BTN_CUP)) {
+static void UpdateWhipAim(Player* player, PlayState* play, u32 buttons) {
+    if (player->actionFunc != AimAction) {
+        StopAiming(player, play);
         return;
     }
-    StartAiming(player, play);
-}
+    if (player->invincibilityTimer < 0 || Player_IsZTargeting(player) ||
+        (player->stateFlags1 & PLAYER_STATE1_8000000)) {
+        StopAiming(player, play);
+        func_8083B1A0(player, play);
+        return;
+    }
 
-static void RecoverFromInterruptedAim(Player* player, PlayState* play) {
-    if (sPhase != WHIP_AIMING || player->actionFunc == AimAction) {
-        return;
+    Z64Aiming_Update(player, play);
+    if (buttons & FindEquippedButtonMask()) {
+        s16 yaw;
+        s16 pitch;
+        Vec3f point;
+        bool hit = FindAimedSurface(player, play, &point, NULL);
+        Z64Aiming_GetDirection(player, &yaw, &pitch);
+        StopAiming(player, play);
+        func_8083B1A0(player, play);
+        sLashTarget = NULL;
+        StartLash(player, play, yaw, pitch);
+        if (hit) {
+            f32 distance = Math_Vec3f_DistXYZ(&sTipPos, &point);
+            if (distance > 0.0f) {
+                f32 step = WHIP_EXTEND_SPEED / distance;
+                sLashStep = (Vec3f){ (point.x - sTipPos.x) * step, (point.y - sTipPos.y) * step,
+                                     (point.z - sTipPos.z) * step };
+            }
+        }
+    } else if (buttons & (BTN_CUP | BTN_B | BTN_A)) {
+        StopAiming(player, play);
+        func_8083B1A0(player, play);
     }
-    StopAiming(player, play);
 }
 
 static void DriveEnragedEnemy(void) {
@@ -1027,27 +1043,65 @@ static void UpdateWhipWorld(Player* player) {
     if (play == NULL || player != GET_PLAYER(play)) {
         return;
     }
+    u32 buttons = sAimButtons;
+    sAimButtons = 0;
     DriveEnragedEnemy();
-    RunPendingWhipAction(player, play);
-    AimOnCUp(player, play);
-    RecoverFromInterruptedAim(player, play);
-    MarkSelection(player, play);
-    if (sPhase != WHIP_SWINGING) {
+    if (sPhase == WHIP_AIMING) {
+        Z64Items_KeepHeld(sApi);
+        UpdateWhipAim(player, play, buttons);
         return;
     }
-    Z64Items_KeepHeld(sApi);
-    UpdateSwinging(player, play);
+    if (player->invincibilityTimer < 0 && sPhase >= WHIP_LASHING && sPhase != WHIP_SWINGING) {
+        StopWhipChain(player);
+        sPhase = WHIP_COILED;
+    }
+    if (sPhase == WHIP_COILED && (buttons & BTN_CUP) &&
+        player->heldItemAction == PLAYER_IA_CUSTOM && !IsChangingHeldItem(player)) {
+        sIsLashPending = false;
+        StartAiming(player, play);
+        return;
+    }
+    RunPendingWhipAction(player, play);
+    MarkSelection(player, play);
+    s16 autoPitch;
+    sHasAutoAnchor = sPhase == WHIP_COILED && sSelection == NULL &&
+                     player->heldItemAction == PLAYER_IA_CUSTOM && !IsChangingHeldItem(player) &&
+                     FindAutoAnchor(player, play, &autoPitch, &sAutoAnchor) &&
+                     HasRoomToHang(player, &sAutoAnchor);
+    if (sPhase >= WHIP_LASHING) {
+        Z64Items_KeepHeld(sApi);
+    }
+    switch (sPhase) {
+        case WHIP_LASHING:
+            UpdateLashing(player, play);
+            break;
+        case WHIP_PULLING:
+            UpdatePulling(player);
+            break;
+        case WHIP_RETRACTING:
+            UpdateRetracting(player);
+            break;
+        case WHIP_SWINGING:
+            UpdateSwinging(player, play);
+            break;
+        default:
+            break;
+    }
 }
 
-static void KeepSwingButtons(Player* player, Input* input) {
-    if (sPhase != WHIP_SWINGING) {
-        return;
+static void FilterWhipButtons(Player* player, Input* input) {
+    if (sPhase == WHIP_COILED || sPhase == WHIP_AIMING) {
+        sAimButtons = input->press.button;
+        u32 handled = sPhase == WHIP_AIMING ? FindEquippedButtonMask() | BTN_CUP | BTN_A | BTN_B : BTN_CUP;
+        input->press.button &= ~handled;
+    } else if (sPhase == WHIP_SWINGING) {
+        input->cur.button &= ~(BTN_A | BTN_B | BTN_R);
+        input->press.button &= ~(BTN_A | BTN_B | BTN_R);
     }
-    input->cur.button &= ~(BTN_A | BTN_B | BTN_R);
-    input->press.button &= ~(BTN_A | BTN_B | BTN_R);
 }
 
 static void ForgetScene(s16 sceneId, s8 spawnNum) {
+    AudioSfx_StopById(NA_SE_IT_HOOKSHOT_CHAIN - SFX_FLAG);
     Z64Aiming_Drop();
     sCameraId = CAM_ID_NONE;
     sPulledEnemy = NULL;
@@ -1055,7 +1109,9 @@ static void ForgetScene(s16 sceneId, s8 spawnNum) {
     sLashTarget = NULL;
     sEnragedEnemy = NULL;
     sIsLashPending = false;
+    sAimButtons = 0;
     sHasHandMatrix = false;
+    sHasAutoAnchor = false;
     sPhase = WHIP_IDLE;
 }
 
@@ -1126,6 +1182,86 @@ static void DrawWhipInHand(PlayState* play, Player* player) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static void DrawAutoAnchor(PlayState* play) {
+    // Four beveled arms leave the exact grab point visible at the center.
+    static Vtx arms[] = {
+        { { { 3, 2, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 9, 7, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 10, 11, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 2, 4, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -3, 2, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -9, 7, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -10, 11, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -2, 4, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -3, -2, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -9, -7, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -10, -11, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { -2, -4, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 3, -2, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 9, -7, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 10, -11, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+        { { { 2, -4, 0 }, 0, { 0, 0 }, { 0, 0, 0, 0 } } },
+    };
+
+    Vec3f projected;
+    f32 depth;
+    SkinMatrix_Vec3fMtxFMultXYZW(&play->viewProjectionMtxF, &sAutoAnchor, &projected, &depth);
+    if (depth <= 0.0f) {
+        return;
+    }
+    f32 scale = MAX(1.0f, depth / 200.0f);
+
+    OPEN_DISPS(play->state.gfxCtx);
+    OVERLAY_DISP = Gfx_SetupDL(OVERLAY_DISP, SETUPDL_7);
+    Matrix_Push();
+    Matrix_Translate(sAutoAnchor.x, sAutoAnchor.y, sAutoAnchor.z, MTXMODE_NEW);
+    Matrix_ReplaceRotation(&play->billboardMtxF);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    MATRIX_FINALIZE_AND_LOAD(OVERLAY_DISP++, play->state.gfxCtx);
+    Matrix_Pop();
+    gSPClearGeometryMode(OVERLAY_DISP++, G_CULL_BOTH | G_LIGHTING | G_FOG | G_ZBUFFER);
+    gDPSetRenderMode(OVERLAY_DISP++, G_RM_AA_XLU_SURF, G_RM_AA_XLU_SURF2);
+    gDPSetCombineMode(OVERLAY_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 48, 159, 255, 255);
+    gSPVertex(OVERLAY_DISP++, (uintptr_t)arms, ARRAY_COUNT(arms), 0);
+    gSP2Triangles(OVERLAY_DISP++, 0, 1, 2, 0, 0, 2, 3, 0);
+    gSP2Triangles(OVERLAY_DISP++, 4, 5, 6, 0, 4, 6, 7, 0);
+    gSP2Triangles(OVERLAY_DISP++, 8, 9, 10, 0, 8, 10, 11, 0);
+    gSP2Triangles(OVERLAY_DISP++, 12, 13, 14, 0, 12, 14, 15, 0);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void DrawAimedReticle(Player* player, PlayState* play) {
+    Vec3f point;
+    bool canHang;
+    if (!FindAimedSurface(player, play, &point, &canHang)) {
+        return;
+    }
+    Gfx* reticle = Z64AimingImpl_GetUntintedReticleDL();
+    if (reticle == NULL) {
+        return;
+    }
+    Vec3f projected;
+    f32 depth;
+    SkinMatrix_Vec3fMtxFMultXYZW(&play->viewProjectionMtxF, &point, &projected, &depth);
+    if (depth <= 0.0f) {
+        return;
+    }
+    f32 scale = MAX(1.0f, depth / 200.0f) * 0.08f;
+    const u8* color = sZ64AimingTintColors[canHang ? Z64AIMING_TINT_ATTRACT : Z64AIMING_TINT_LAUNCH];
+
+    OPEN_DISPS(play->state.gfxCtx);
+    OVERLAY_DISP = Gfx_SetupDL(OVERLAY_DISP, SETUPDL_7);
+    Matrix_Push();
+    Matrix_Translate(point.x, point.y, point.z, MTXMODE_NEW);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    MATRIX_FINALIZE_AND_LOAD(OVERLAY_DISP++, play->state.gfxCtx);
+    Matrix_Pop();
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, color[0], color[1], color[2], 255);
+    gSPDisplayList(OVERLAY_DISP++, reticle);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 static void DrawWhip(Actor* actor, PlayState* play) {
     Player* player = (Player*)actor;
     s32 bodyPart = sPhase == WHIP_SWINGING ? PLAYER_BODYPART_LEFT_HAND : PLAYER_BODYPART_RIGHT_HAND;
@@ -1144,12 +1280,13 @@ static void DrawWhip(Actor* actor, PlayState* play) {
     }
     DrawWhipInHand(play, player);
     if (sPhase == WHIP_AIMING) {
-        Z64Aiming_DrawReticle(play, player, WHIP_EXTEND_SPEED * WHIP_LASH_FRAMES,
-                              (Z64AimingReticleStyle){ Z64AIMING_TOGGLE_HOOKSHOT, Z64AIMING_TINT_ATTRACT });
+        DrawAimedReticle(player, play);
         return;
     }
     if (sPhase != WHIP_COILED) {
         DrawLash(play, &hand, &sTipPos, 0.0f);
+    } else if (sHasAutoAnchor) {
+        DrawAutoAnchor(play);
     }
 }
 
@@ -1350,7 +1487,7 @@ S2H_MOD_EXPORT void ModInit(void) {
     }
     S2H_REGISTER_HOOK(sApi, OnPlayerUpdate, UpdateWhipWorld);
     S2H_REGISTER_HOOK(sApi, OnSceneInit, ForgetScene);
-    S2H_REGISTER_HOOK(sApi, OnPlayerFilterInput, KeepSwingButtons);
+    S2H_REGISTER_HOOK(sApi, OnPlayerFilterInput, FilterWhipButtons);
     S2H_REGISTER_HOOK(sApi, OnPlayerPostLimbDraw, CaptureHandMatrix);
     S2H_REGISTER_HOOK_FOR_ID(sApi, OnActorDrawEnd, ACTOR_PLAYER, DrawWhip);
 }

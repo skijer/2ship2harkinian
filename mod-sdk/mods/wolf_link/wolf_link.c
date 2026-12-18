@@ -680,8 +680,9 @@ static bool IsBlobHeaderValid(void) {
     u32 vertexCount = BlobField_Get(FIELD_VERTEX_COUNT);
     u32 boneCount = BlobField_Get(FIELD_BONE_COUNT);
 
+    // The host's Blob loader pads the payload with zeros, so the resource is longer than the blob it holds.
     return version >= BLOB_VERSION_MIN && version <= BLOB_VERSION_AUDIO &&
-           BlobField_Get(FIELD_TOTAL_SIZE) == sBlobSize && vertexCount == BlobField_Get(FIELD_TRIANGLE_COUNT) * 3 &&
+           BlobField_Get(FIELD_TOTAL_SIZE) <= sBlobSize && vertexCount == BlobField_Get(FIELD_TRIANGLE_COUNT) * 3 &&
            vertexCount > 0 && vertexCount <= 65535 && boneCount > 0 && boneCount <= MAX_BONES &&
            BlobField_Get(FIELD_ANIM_COUNT) > 0 && IsPowerOfTwoTexture(width) && IsPowerOfTwoTexture(height) &&
            BlobField_Get(FIELD_TEXTURE_SIZE) == width * height * 2 &&
@@ -2021,8 +2022,9 @@ static void ForgetScene(s16 sceneId, s8 spawnNum) {
     ResetWolfState();
 }
 
+// Without the wolf's model the form would only darken Link, so the crystal refuses instead.
 static bool CanUseCrystal(Player* player, PlayState* play) {
-    return IsOnGround(player) &&
+    return LoadAssets() && IsOnGround(player) &&
            !(player->stateFlags1 & (STATE1_SWIMMING | STATE1_FIRST_PERSON | PLAYER_STATE1_20000000));
 }
 

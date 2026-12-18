@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "z64items.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/Enhancements/randomizer/randomizerEnums.h"
 
 #include "align_asset_macro.h"
@@ -138,7 +139,7 @@ static const char* const sRequiredHooks[] = {
     "OnGameFrameUpdate",       "OnPlayerUpdate",       "OnPlayerResolveItemAction",
     "OnResolveItemGive",       "OnKaleidoResolveName", "OnInterfaceResolveButtonIcon",
     "OnKaleidoItemDraw",       "OnInterfaceDrawEnd",   "OnLoadFile",
-    "ShouldActorUpdate",       "OnActorUpdate",        "OnGameFrameUpdate",
+    "ShouldActorUpdate",       "OnActorUpdate",        "OnPlayerFilterInput",
     "OnPlayerResolveLimbDraw", "OnPlayerPostLimbDraw"
 };
 static const SOHModRequirements sRequirements = { sizeof(SOHModRequirements), sRequiredHooks,
@@ -288,6 +289,29 @@ static uint8_t* BottleButtonSlot(int32_t buttonMinusOne) {
         return &DPAD_SLOT_EQUIP(0, slots[buttonMinusOne - (S2H_ITEM_BUTTON_DPAD_FIRST - 1)]);
     }
     return &C_SLOT_EQUIP(0, buttonMinusOne + 1);
+}
+
+static const uint16_t sHeldButtonMasks[NEB_BUTTON_COUNT] = {
+    BTN_B, BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT, 0, BTN_DRIGHT, BTN_DLEFT, BTN_DDOWN, BTN_DUP,
+};
+
+static uint8_t GetItemButtonCount(void) {
+    return CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) ? NEB_BUTTON_COUNT : S2H_ITEM_BUTTON_DPAD_FIRST - 1;
+}
+
+// The exchange prompt resolves the pressed item before it stores heldItemButton, so follow the press it acts on.
+static int32_t GetActingItemButton(PlayState* play, Player* player) {
+    if (Message_GetState(&play->msgCtx) != TEXT_STATE_PAUSE_MENU) {
+        return player->heldItemButton;
+    }
+    const uint32_t pressed = CONTROLLER1(&play->state)->press.button;
+    const uint8_t buttonCount = GetItemButtonCount();
+    for (uint8_t button = EQUIP_SLOT_C_LEFT; button < buttonCount; button++) {
+        if (sHeldButtonMasks[button] != 0 && CHECK_BTN_ALL(pressed, sHeldButtonMasks[button])) {
+            return button;
+        }
+    }
+    return player->heldItemButton;
 }
 
 static int8_t BottleOnButton(int32_t button) {
@@ -466,6 +490,28 @@ static void CatchBottleWrite(bool* should, va_list args) {
     *should = false;
 }
 
+void Player_Action_68(Player* player, PlayState* play);
+
+// The bottle swing only scoops into a button that reads ITEM_BOTTLE, and an empty custom bottle reads ITEM_CUSTOM.
+static void ShowEmptyBottleToSwing(bool* should, va_list args) {
+    const int32_t slot = va_arg(args, int32_t);
+    ItemId* item = va_arg(args, ItemId*);
+
+    if (gPlayState == NULL || *item != ITEM_CUSTOM) {
+        return;
+    }
+    Player* player = GET_PLAYER(gPlayState);
+    if (player->actionFunc != Player_Action_68) {
+        return;
+    }
+    const int32_t heldButton = player->heldItemButton;
+    const int32_t heldSlot = IS_HELD_DPAD(heldButton) ? HELD_ITEM_TO_DPAD(heldButton) : heldButton;
+    const int8_t bottle = BottleOnButton(heldButton);
+    if (slot == heldSlot && bottle != NEB_NONE && IsEmpty(bottle)) {
+        *item = ITEM_BOTTLE;
+    }
+}
+
 static void RestoreButtons(void) {
     if (sButtonsToRestore == 0) {
         return;
@@ -500,12 +546,13 @@ static void ResolveBottleAction(int32_t item, int8_t* itemAction) {
         return;
     }
     Player* player = GET_PLAYER(gPlayState);
-    if (IsForeignOnButton(player->heldItemButton)) {
+    const int32_t button = GetActingItemButton(gPlayState, player);
+    if (IsForeignOnButton(button)) {
         const bool isTalking = player->talkActor != NULL || Message_GetState(&gPlayState->msgCtx) != TEXT_STATE_NONE;
         *itemAction = isTalking ? PLAYER_IA_NONE : PLAYER_IA_BOTTLE_BIG_POE;
         return;
     }
-    int8_t bottle = item == ITEM_CUSTOM ? BottleOnButton(player->heldItemButton) : NEB_NONE;
+    const int8_t bottle = item == ITEM_CUSTOM ? BottleOnButton(button) : NEB_NONE;
     if (bottle != NEB_NONE) {
         *itemAction = Player_ItemToItemAction(player, sSave.content[bottle]);
     }
@@ -1019,6 +1066,27 @@ static Actor* FindCatchableActor(Player* player, PlayState* play, uint8_t* conte
     return NULL;
 }
 
+void EnButte_Update(Actor* butterfly, PlayState* play);
+void EnButte_Draw(Actor* butterfly, PlayState* play);
+
+static bool CatchShuffledButterfly(Player* player, PlayState* play, Actor* butterfly) {
+    if (gSaveContext.save.shipSaveInfo.saveType != SAVETYPE_RANDO ||
+        gSaveContext.save.shipSaveInfo.rando.randoSaveOptions[RO_SHUFFLE_BUTTERFLIES] == RO_GENERIC_OFF ||
+        butterfly->update == EnButte_Update || butterfly->draw == EnButte_Draw) {
+        return false;
+    }
+
+    // Let the shuffled actor queue its own check with the net's catch point as the lure for this update.
+    PlayerItemAction heldAction = player->heldItemAction;
+    Vec3f tip = player->meleeWeaponInfo[0].tip;
+    player->heldItemAction = PLAYER_IA_DEKU_STICK;
+    player->meleeWeaponInfo[0].tip = butterfly->world.pos;
+    butterfly->update(butterfly, play);
+    player->meleeWeaponInfo[0].tip = tip;
+    player->heldItemAction = heldAction;
+    return true;
+}
+
 static void ResolveNetCatch(Player* player, PlayState* play) {
     uint8_t content = ITEM_NONE;
     Actor* caught = FindCatchableActor(player, play, &content);
@@ -1026,11 +1094,10 @@ static void ResolveNetCatch(Player* player, PlayState* play) {
     if (caught == NULL) {
         return;
     }
-    if (!HasEmptyBottle()) {
-        sCatchMessage = "The net comes up full, and there&is no empty bottle to hold what&it caught.";
-        return;
-    }
     if (caught->id == ACTOR_EN_BUTTE) {
+        if (CatchShuffledButterfly(player, play, caught)) {
+            return;
+        }
         Vec3f at = caught->world.pos;
         Actor_Spawn(&play->actorCtx, play, ACTOR_EN_ELF, at.x, at.y, at.z, 0, 0, 0,
                     FAIRY_PARAMS(FAIRY_TYPE_2, false, 0));
@@ -1038,9 +1105,13 @@ static void ResolveNetCatch(Player* player, PlayState* play) {
         sCatchMessage = "The butterfly becomes a fairy!";
         return;
     }
+    if (!HasEmptyBottle()) {
+        sCatchMessage = "The net comes up full, and there&is no empty bottle to hold what&it caught.";
+        return;
+    }
     Item_Give(play, content);
     Actor_Kill(caught);
-    Audio_PlayFanfare(NA_BGM_ITEM_GET | 0x900);
+    Audio_PlayFanfare(NA_BGM_GET_ITEM);
     sCatchMessage = "The net scoops it up, and it lands&in an empty bottle.";
 }
 
@@ -1121,10 +1192,63 @@ static void DrawNetInHand_Mm(Player* player, s32 limbIndex) {
 }
 
 void func_80833864(PlayState* play, Player* player, s32 meleeWeaponAnim);
+void Player_UseItem(PlayState* play, Player* player, ItemId item);
+
+static bool CanScoopUnderwater(Player* player) {
+    return player->transformation == PLAYER_FORM_ZORA && (player->stateFlags1 & PLAYER_STATE1_8000000);
+}
+
 static void SwingNetRequest(Player* player, PlayState* play) {
     sNetCaptureFrames = 12;
+    if (CanScoopUnderwater(player)) {
+        Actor_PlaySfx(&player->actor, NA_SE_IT_SWORD_SWING);
+        return;
+    }
     func_80833864(play, player, PLAYER_MWA_FORWARD_SLASH_1H);
 }
+
+static void UseUnderwaterNet(Player* player, Input* input) {
+    PlayState* play = gPlayState;
+    if (play == NULL || player != GET_PLAYER(play) || !CanScoopUnderwater(player) ||
+        IS_PAUSED(&play->pauseCtx) || play->msgCtx.msgMode != MSGMODE_NONE || Player_InCsMode(play) ||
+        (player->stateFlags1 & (PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING | PLAYER_STATE1_CARRYING_ACTOR)) ||
+        play->bButtonAmmoPlusOne != 0 || (player->stateFlags3 & PLAYER_STATE3_START_CHANGING_HELD_ITEM)) {
+        return;
+    }
+
+    int pressedButton = -1;
+    const uint8_t buttonCount = GetItemButtonCount();
+    for (uint8_t button = EQUIP_SLOT_C_LEFT; button < buttonCount; ++button) {
+        const char* key = sApi->GetEquippedCustomItem(button);
+        if (sHeldButtonMasks[button] == 0 || key == NULL || strcmp(key, NEB_NET_KEY) != 0) {
+            continue;
+        }
+        if (IS_HELD_DPAD(button)) {
+            gSaveContext.shipSaveContext.dpad.status[HELD_ITEM_TO_DPAD(button)] = BTN_ENABLED;
+        } else {
+            gSaveContext.buttonStatus[button] = BTN_ENABLED;
+        }
+        if (pressedButton < 0 && (input->press.button & sHeldButtonMasks[button])) {
+            pressedButton = button;
+        }
+    }
+    if (pressedButton < 0) {
+        return;
+    }
+
+    input->press.button &= ~sHeldButtonMasks[pressedButton];
+    if (NetHeld() && player->heldItemAction == PLAYER_IA_CUSTOM) {
+        SwingNetRequest(player, play);
+        return;
+    }
+
+    // Only the take-out call needs the water restriction bypassed. Movement keeps its normal water state.
+    player->heldItemButton = pressedButton;
+    player->stateFlags1 &= ~PLAYER_STATE1_8000000;
+    Player_UseItem(play, player, ITEM_CUSTOM);
+    player->stateFlags1 |= PLAYER_STATE1_8000000;
+}
+
 static void TakeOutNet(PlayState* play, Player* player) {
     sNetCatchPointsValid = false;
     sIsCatchResolved = false;
@@ -1429,9 +1553,11 @@ SOH_MOD_EXPORT void ModInit(void) {
     SOH_REGISTER_HOOK(sApi, OnKaleidoItemDraw, ForeignPauseIcon);
     SOH_REGISTER_HOOK_FOR_ID(sApi, ShouldActorUpdate, ACTOR_EN_ZORAEGG, LendRoomForZoraEgg);
     SOH_REGISTER_HOOK_FOR_ID(sApi, OnActorUpdate, ACTOR_EN_ZORAEGG, CloseActorWindow);
+    SOH_REGISTER_HOOK(sApi, OnPlayerFilterInput, UseUnderwaterNet);
     SOH_REGISTER_HOOK(sApi, OnPlayerResolveLimbDraw, NetSwordHand);
     SOH_REGISTER_HOOK(sApi, OnPlayerPostLimbDraw, DrawNetInHand_Mm);
     sApi->RegisterVB(VB_UPDATE_BOTTLE_ITEM, CatchBottleWrite);
+    sApi->RegisterVB(VB_GET_ITEM_ON_BUTTON, ShowEmptyBottleToSwing);
     SOH_REGISTER_HOOK(sApi, OnPlayerResolveItemAction, ResolveBottleAction);
     SOH_REGISTER_HOOK(sApi, OnResolveItemGive, GiveIntoBottles);
     SOH_REGISTER_HOOK(sApi, OnKaleidoResolveName, ResolveBottleName);

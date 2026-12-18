@@ -411,7 +411,9 @@ static bool PayShield(void) {
     if (gSaveContext.save.saveInfo.playerData.magic < 2) {
         return false;
     }
-    gSaveContext.save.saveInfo.playerData.magic -= 2;
+    if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI)) {
+        gSaveContext.save.saveInfo.playerData.magic -= 2;
+    }
     return true;
 }
 

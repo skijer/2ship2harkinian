@@ -291,9 +291,10 @@ static void TrackFlame(PlayState* play, Actor* flame, u8 fire) {
     }
     if (!slot->isColliderReady) {
         Collider_InitCylinder(play, &slot->collider);
-        Collider_SetCylinder(play, &slot->collider, flame, &sFlameColliderInit);
         slot->isColliderReady = true;
     }
+    // A reused slot would otherwise report the killed flame of its previous use as the attacker.
+    Collider_SetCylinder(play, &slot->collider, flame, &sFlameColliderInit);
     slot->collider.elem.atDmgInfo.dmgFlags = sFires[fire].damageFlags;
     slot->collider.elem.atDmgInfo.damage = sFires[fire].damage;
     slot->actor = flame;
@@ -458,7 +459,8 @@ static void ShowCatchMessage(Player* player, PlayState* play) {
     sIsTextboxPending = false;
     sWasCatchMessageUp = false;
     sApi->ShowTextbox(play, CatchMessage(sCaughtFlame), false);
-    Audio_PlayFanfare(NA_BGM_GET_ITEM | 0x900);
+    // 2Ship reads the full 16 bits as the sequence id, so OoT's 0x900 flag would index past the sequence map.
+    Audio_PlayFanfare(NA_BGM_GET_ITEM);
 }
 
 static void ReleaseCatch(Player* player, PlayState* play) {

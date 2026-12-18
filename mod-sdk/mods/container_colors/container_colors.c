@@ -37,6 +37,7 @@ static const StyleTint sTints[] = {
     [S2H_CONTAINER_STYLE_TOKEN] = { "Skulltula Token", "gMods.ContainerColors.Token", 0xFFFABE },
     [S2H_CONTAINER_STYLE_MASK] = { "Mask", "gMods.ContainerColors.Mask", 0xB43CDC },
     [S2H_CONTAINER_STYLE_STRAY_FAIRY] = { "Stray Fairy", "gMods.ContainerColors.StrayFairy", 0xFF82DC },
+    [S2H_CONTAINER_STYLE_SOUL] = { "Soul", "gMods.ContainerColors.Soul", 0x8CF0B4 },
 };
 
 static const GoldLimb sGoldLimbs[] = {

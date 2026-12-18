@@ -14,7 +14,6 @@
 #define LIFESTEAL_TICK_FRAMES 20
 #define LIFESTEAL_DAMAGE_PER_TICK 4
 #define SUN_SWITCH_SLOTS 8
-#define SUN_SWITCH_STAYS_LIT_ROOM 25
 
 typedef struct {
     uint8_t bow;
@@ -34,11 +33,6 @@ typedef struct {
     s16 remainingFrames;
     s16 tickPhase;
 } Lifesteal;
-
-typedef struct {
-    Actor* actor;
-    bool isLitByArrow;
-} SunSwitch;
 
 // The address of an exe function is only comparable through its import; &f alone is the DLL's own thunk.
 extern HOST_DATA void func_8088ACE0(EnArrow* arrow, PlayState* play);
@@ -72,37 +66,11 @@ static EffectBlureInit2 sBlureWind = {
     0, 1, 0, { 170, 255, 170, 255 }, { 0, 180, 0, 0 },
 };
 
-static ColliderJntSphElementInit sSunSwitchLightElementInit[] = {
-    {
-        {
-            ELEM_MATERIAL_UNK0,
-            { 0x00000000, 0x00, 0x00 },
-            { 0x00202000, 0x00, 0x00 },
-            ATELEM_NONE,
-            ACELEM_ON,
-            OCELEM_ON,
-        },
-        { 0, { { 0, 0, 0 }, 19 }, 100 },
-    },
-};
-static ColliderJntSphInit sSunSwitchLightInit = {
-    {
-        COL_MATERIAL_NONE,
-        AT_NONE,
-        AC_ON | AC_TYPE_PLAYER,
-        OC1_ON | OC1_TYPE_ALL,
-        OC2_TYPE_2,
-        COLSHAPE_JNTSPH,
-    },
-    1,
-    sSunSwitchLightElementInit,
-};
-
 static SavedElements sElements;
 static TrackedArrow sTrackedArrows[TRACKED_ARROW_COUNT];
 static Lifesteal sLifesteals[LIFESTEAL_SLOTS];
 static uint8_t sLifestealCount;
-static SunSwitch sSunSwitches[SUN_SWITCH_SLOTS];
+static Actor* sMedallionLitSunSwitches[SUN_SWITCH_SLOTS];
 
 static bool IsElementOwned(Sw97Element element) {
     if (element == SW97_ELEM_NONE) {
@@ -420,29 +388,13 @@ static void TickLifesteal(Actor* actor) {
     }
 }
 
-static SunSwitch* FindSunSwitch(Actor* actor) {
+static Actor** FindMedallionLitSunSwitch(Actor* actor) {
     for (uint8_t i = 0; i < SUN_SWITCH_SLOTS; i++) {
-        if (sSunSwitches[i].actor == actor) {
-            return &sSunSwitches[i];
+        if (sMedallionLitSunSwitches[i] == actor) {
+            return &sMedallionLitSunSwitches[i];
         }
     }
     return NULL;
-}
-
-static void OpenSunSwitchToLight(Actor* actor) {
-    ObjLightswitch* sunSwitch = (ObjLightswitch*)actor;
-    SunSwitch* slot = FindSunSwitch(NULL);
-
-    Collider_SetJntSph(gPlayState, &sunSwitch->collider, actor, &sSunSwitchLightInit, &sunSwitch->elements);
-    Collider_UpdateSpheres(0, &sunSwitch->collider);
-    if (slot != NULL) {
-        slot->actor = actor;
-        slot->isLitByArrow = false;
-    }
-}
-
-static bool AreVanillaLightArrowsSunlit(void) {
-    return CVarGetInteger("gEnhancements.SunlightArrows", 0);
 }
 
 static bool IsElementalLightShot(Actor* shot) {
@@ -451,47 +403,48 @@ static bool IsElementalLightShot(Actor* shot) {
     return tracked != NULL && tracked->element == SW97_ELEM_LIGHT;
 }
 
-static void NoteSunSwitchHit(void* actor, bool* result) {
+// Vanilla light arrows and light rays are left to the switch itself; only a timed switch is held for the medallion.
+static void NoteMedallionLitSunSwitch(void* actor, bool* result) {
     ObjLightswitch* sunSwitch = (ObjLightswitch*)actor;
-    SunSwitch* slot = FindSunSwitch((Actor*)actor);
     Actor* hitter = sunSwitch->collider.base.ac;
 
-    if (slot == NULL || !(sunSwitch->collider.base.acFlags & AC_HIT) || hitter == NULL) {
+    if (LIGHTSWITCH_GET_TYPE(&sunSwitch->actor) != LIGHTSWITCH_TYPE_UNK2 ||
+        !(sunSwitch->collider.base.acFlags & AC_HIT) || hitter == NULL || !IsElementalLightShot(hitter)) {
         return;
     }
-    if (hitter->id == ACTOR_EN_ARROW && !IsElementalLightShot(hitter) && !AreVanillaLightArrowsSunlit()) {
-        sunSwitch->collider.base.acFlags &= ~AC_HIT;
+    if (FindMedallionLitSunSwitch(&sunSwitch->actor) != NULL) {
         return;
     }
-    slot->isLitByArrow = hitter->id == ACTOR_EN_ARROW;
+    Actor** slot = FindMedallionLitSunSwitch(NULL);
+
+    if (slot != NULL) {
+        *slot = &sunSwitch->actor;
+    }
 }
 
-static void KeepArrowLitSwitchOn(bool* should, va_list args) {
+static void KeepMedallionLitSwitchOn(bool* should, va_list args) {
     ObjLightswitch* sunSwitch = va_arg(args, ObjLightswitch*);
-    SunSwitch* slot = FindSunSwitch(&sunSwitch->actor);
 
-    if (slot != NULL && slot->isLitByArrow) {
+    if (FindMedallionLitSunSwitch(&sunSwitch->actor) != NULL) {
         *should = false;
     }
 }
 
-static void ForgetSunSwitch(Actor* actor) {
-    SunSwitch* slot = FindSunSwitch(actor);
-    s32 type = (actor->params >> 4) & 3;
+// A held timed switch would have faded on its own, so its flag is cleared before the scene flags are saved.
+static void ReleaseMedallionLitSunSwitch(Actor* actor) {
+    Actor** slot = FindMedallionLitSunSwitch(actor);
 
     if (slot == NULL) {
         return;
     }
-    if (slot->isLitByArrow && type != LIGHTSWITCH_TYPE_REGULAR && actor->room != SUN_SWITCH_STAYS_LIT_ROOM) {
-        Flags_UnsetSwitch(gPlayState, (actor->params >> 8) & 0x3F);
-    }
-    slot->actor = NULL;
+    Flags_UnsetSwitch(gPlayState, LIGHTSWITCH_GET_SWITCH_FLAG(actor));
+    *slot = NULL;
 }
 
 static void ForgetArrowScene(void) {
     memset(sTrackedArrows, 0, sizeof(sTrackedArrows));
     memset(sLifesteals, 0, sizeof(sLifesteals));
-    memset(sSunSwitches, 0, sizeof(sSunSwitches));
+    memset(sMedallionLitSunSwitches, 0, sizeof(sMedallionLitSunSwitches));
     sLifestealCount = 0;
 }
 
@@ -687,7 +640,7 @@ void Sw97_RegisterArrows(void) {
     S2H_REGISTER_HOOK(gSw97Api, OnPlayDestroy, ForgetArrowWheel);
 
     gSw97Api->RegisterVB(VB_PLAYER_ARROW_MAGIC_CONSUMPTION, WaiveElementalShotCost);
-    gSw97Api->RegisterVB(VB_LIGHTSWITCH_OFF, KeepArrowLitSwitchOn);
+    gSw97Api->RegisterVB(VB_LIGHTSWITCH_OFF, KeepMedallionLitSwitchOn);
     S2H_REGISTER_HOOK(gSw97Api, OnLoadFile, LoadElements);
     S2H_REGISTER_HOOK(gSw97Api, OnPlayDestroy, ForgetArrowScene);
     S2H_REGISTER_HOOK(gSw97Api, OnPlayerResolveItemAction, ResolveBowItemAction);
@@ -695,7 +648,6 @@ void Sw97_RegisterArrows(void) {
     S2H_REGISTER_HOOK_FOR_ID(gSw97Api, OnActorInit, ACTOR_EN_ARROW, TrackNewArrow);
     S2H_REGISTER_HOOK_FOR_ID(gSw97Api, OnActorUpdate, ACTOR_EN_ARROW, UpdateTrackedArrow);
     S2H_REGISTER_HOOK_FOR_ID(gSw97Api, OnActorDestroy, ACTOR_EN_ARROW, ForgetTrackedArrow);
-    S2H_REGISTER_HOOK_FOR_ID(gSw97Api, OnActorInit, ACTOR_OBJ_LIGHTSWITCH, OpenSunSwitchToLight);
-    S2H_REGISTER_HOOK_FOR_ID(gSw97Api, ShouldActorUpdate, ACTOR_OBJ_LIGHTSWITCH, NoteSunSwitchHit);
-    S2H_REGISTER_HOOK_FOR_ID(gSw97Api, OnActorDestroy, ACTOR_OBJ_LIGHTSWITCH, ForgetSunSwitch);
+    S2H_REGISTER_HOOK_FOR_ID(gSw97Api, ShouldActorUpdate, ACTOR_OBJ_LIGHTSWITCH, NoteMedallionLitSunSwitch);
+    S2H_REGISTER_HOOK_FOR_ID(gSw97Api, OnActorDestroy, ACTOR_OBJ_LIGHTSWITCH, ReleaseMedallionLitSunSwitch);
 }

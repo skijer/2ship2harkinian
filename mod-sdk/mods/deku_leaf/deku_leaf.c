@@ -126,7 +126,9 @@ static bool SpendMagic(s16 amount) {
     if (!HasMagic(amount)) {
         return false;
     }
-    gSaveContext.save.saveInfo.playerData.magic -= amount;
+    if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI)) {
+        gSaveContext.save.saveInfo.playerData.magic -= amount;
+    }
     return true;
 }
 

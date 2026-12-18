@@ -8,10 +8,15 @@
 #include "mario_form.h"
 #include "mario_item.h"
 #include "mario_menu.h"
+#include "mario_native_items.h"
+#include "mario_net.h"
 #include "mario_page.h"
+#include "mario_particles.h"
 #include "mario_powers.h"
 #include "mario_rando.h"
 #include "mario_rom.h"
+#include "mario_shared_slots.h"
+#include "mario_story.h"
 
 #define MARIO_BETA_CVAR "gMods.MarioMask.BetaNoticeVersion"
 #define MARIO_BETA_VERSION 1
@@ -63,14 +68,38 @@ static void FollowMarioModeSwitch(void) {
     }
 }
 
+static bool CanTransform(PlayState* play) {
+    return play != NULL && gSaveContext.gameMode == GAMEMODE_NORMAL && play->pauseCtx.state == 0 &&
+           play->msgCtx.msgMode == MSGMODE_NONE && play->transitionTrigger == TRANS_TRIGGER_OFF &&
+           !Play_InCsMode(play) && MarioRom_Get() != NULL && sApi->IsCustomItemOwned(MARIO_MASK_KEY) &&
+           MARIO_IS_HUMAN(GET_PLAYER(play)) && MarioItem_CanWearMask(GET_PLAYER(play));
+}
+
+// Only from Link to Mario: Mario's own buttons turn him back, and a press that another form used must not count.
+static void FollowTransformButton(PlayState* play) {
+    static bool sWasTransformed = false;
+    const bool isTransformed = sApi->GetActiveForm() != NULL;
+    const bool isLink = !isTransformed && !sWasTransformed;
+
+    sWasTransformed = isTransformed;
+    if (isLink && CanTransform(play) && (play->state.input[0].press.button & MarioControls_GetTransformButton())) {
+        sApi->ToggleForm(MARIO_FORM_KEY);
+    }
+}
+
 static void UpdateFrame(void) {
     FinishSetupOnFirstFrame();
     FollowMarioModeSwitch();
+    FollowTransformButton(gPlayState);
     MarioPowers_GrantWithMask();
+    MarioStory_Update(gPlayState);
+    MarioSharedSlots_Update(gPlayState);
+    MarioParticles_EnsureActor(gPlayState);
 }
 
 SOH_MOD_EXPORT void ModSetApi(const SOHModApi* api) {
     sApi = api;
+    MarioBoosts_SetApi(api);
 }
 
 SOH_MOD_EXPORT const SOHModRequirements* ModGetRequirements(void) {
@@ -87,10 +116,14 @@ SOH_MOD_EXPORT void ModInit(void) {
     MarioConfig_RegisterMenu(sApi);
     MarioRom_RegisterMenu(sApi);
     MarioBody_Register(sApi);
+    MarioNet_Register(sApi);
+    MarioParticles_Register(sApi);
     MarioButtons_Register(sApi);
+    MarioNativeItems_Register(sApi);
     MarioItem_Register(sApi);
     MarioPage_Register(sApi);
     MarioPowers_Register(sApi);
+    MarioSharedSlots_Register(sApi);
     MarioForm_Register(sApi);
     SOH_REGISTER_HOOK(sApi, OnGameFrameUpdate, UpdateFrame);
 }

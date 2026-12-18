@@ -3,6 +3,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "mario_menu.h"
+#include "mario_story.h"
 
 #define MARIO_MODE_CVAR "gMods.MarioMask.MarioMode"
 #define MARIO_TICK_RATE_CVAR MARIO_SYNC_CVAR("TickRate")
@@ -83,6 +84,7 @@ void MarioConfig_RegisterMenu(const SOHModApi* api) {
                         1.0f);
     RegisterCollisionUpdates(api);
     RegisterFloatSlider(api, "Mario Volume", MARIO_VOLUME_CVAR, "Volume of Mario's voice and sounds.", 0.8f);
+    MarioStory_Register(api);
 }
 
 bool MarioConfig_IsMarioModeOn(void) {

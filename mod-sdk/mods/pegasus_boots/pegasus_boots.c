@@ -186,8 +186,11 @@ static void PayForWind(Player* player, PlayState* play) {
         return;
     }
     StrikeWithWind(player, play);
-    if (++sPegasus.magicTick >= PEGASUS_MAGIC_INTERVAL) {
-        sPegasus.magicTick = 0;
+    if (++sPegasus.magicTick < PEGASUS_MAGIC_INTERVAL) {
+        return;
+    }
+    sPegasus.magicTick = 0;
+    if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI)) {
         gSaveContext.save.saveInfo.playerData.magic--;
     }
 }

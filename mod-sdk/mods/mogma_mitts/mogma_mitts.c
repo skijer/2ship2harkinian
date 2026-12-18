@@ -179,6 +179,9 @@ static void DrainMagic(Player* player) {
         Audio_PlaySfx_AtPos(&player->actor.world.pos, NA_SE_SY_ERROR);
         return;
     }
+    if (CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI)) {
+        return;
+    }
     gSaveContext.save.saveInfo.playerData.magic -= MITTS_MAGIC_PER_DRAIN;
 }
 

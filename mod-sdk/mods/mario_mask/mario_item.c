@@ -1,6 +1,7 @@
 #include "mario_item.h"
 
 #include "mario_form.h"
+#include "mario_rando.h"
 #include "z64items.h"
 #ifdef S2H_MOD
 #include "z64formmasks.h"
@@ -16,8 +17,17 @@ static const ALIGN_ASSET(2) char sMaskDL[] = "__OTR__objects/object_nei_mario_ma
 static const SOHModApi* sApi;
 
 static const SOHCustomItemRandomizer sRandomizerItem = {
-    sizeof(SOHCustomItemRandomizer), 0, SOH_CUSTOM_ITEM_TYPE_ITEM, 0, 1, MARIO_MASK_KEY, MARIO_MASK_KEY, "", NULL,
-    "mario_mask.shuffle_mask", 1,
+    sizeof(SOHCustomItemRandomizer),
+    0,
+    SOH_CUSTOM_ITEM_TYPE_ITEM,
+    0,
+    1,
+    MARIO_MASK_KEY,
+    MARIO_MASK_KEY,
+    "",
+    NULL,
+    MARIO_SHUFFLE_MASK,
+    1,
 };
 
 // The NEI Mario Mask plate is modelled lying flat and single-sided: stood up, and drawn without culling.
@@ -39,13 +49,23 @@ static void DrawMaskGetItem(PlayState* play, MARIO_GET_ITEM_ENTRY* entry) {
     MarioItem_DrawMaskModel(play);
 }
 
-static bool CanWearMask(Player* player, PlayState* play) {
+bool MarioItem_CanWearMask(Player* player) {
     return (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !(player->stateFlags1 & MARIO_STATE1_SWIMMING);
+}
+
+static bool CanWearMask(Player* player, PlayState* play) {
+    return MarioItem_CanWearMask(player);
 }
 
 static void WearMask(PlayState* play, Player* player) {
     sApi->ToggleForm(MARIO_FORM_KEY);
 }
+
+#ifdef S2H_MOD
+static void AssignMask(const char* key) {
+    Z64FormMasks_AssignToPressedButton(sApi, key);
+}
+#endif
 
 void MarioItem_Register(const SOHModApi* api) {
     SOHCustomItemDefinition mask = Z64Items_Define(MARIO_MASK_KEY, sIconTex, sNameTex);
@@ -61,6 +81,9 @@ void MarioItem_Register(const SOHModApi* api) {
     Z64Items_SetCanUse(&mask, CanWearMask);
     Z64Items_SetAction(&mask, WearMask, NULL);
     Z64Items_SetLogic(&mask, &sRandomizerItem);
+#ifdef S2H_MOD
+    mask.onPauseToggle = AssignMask;
+#endif
     Z64Items_Register(api, &mask);
 #ifdef S2H_MOD
     Z64FormMasks_PlaceMask(api, MARIO_MASK_KEY, MARIO_MASK_SLOT);

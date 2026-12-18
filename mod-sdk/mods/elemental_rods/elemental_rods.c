@@ -46,6 +46,8 @@
 #define ROD_ICE_SHARD_SCALE 0.01f
 #define ROD_FLAME_BOLT_MIN 0.001f
 #define ROD_TRAIL_FRAMES 8
+#define ROD_BOLT_SPAWN_HEIGHT 40.0f
+#define ROD_BOLT_SPAWN_DISTANCE 30.0f
 
 #define ROD_HIT_RESPONSE_FROZEN 3
 #define ROD_HIT_RESPONSE_SHOCKED 4
@@ -92,6 +94,7 @@ typedef struct {
     u8 lastSwing;
     u8 jumpSpawned;
     u8 aiming;
+    u8 aimRequested;
 } RodState;
 
 typedef struct RodConfig RodConfig;
@@ -172,9 +175,9 @@ static const ALIGN_ASSET(2) char sRingDL[] = "__OTR__objects/oot_gameplay_keep/g
 static const u16 sItemButtons[S2H_ITEM_BUTTON_COUNT] = { BTN_B,      BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT, 0,
                                                          BTN_DRIGHT, BTN_DLEFT, BTN_DDOWN, BTN_DUP };
 
-static const char* const sRequiredHooks[] = { "OnGameFrameUpdate",       "OnPlayerUpdate", "OnPlayDrawEnd",
-                                              "OnPlayerResolveLimbDraw", "OnActorDrawEnd", "OnSceneInit",
-                                              "OnPlayerPostLimbDraw" };
+static const char* const sRequiredHooks[] = { "OnGameFrameUpdate",       "OnPlayerUpdate",     "OnPlayDrawEnd",
+                                              "OnPlayerResolveLimbDraw", "OnActorDrawEnd",     "OnSceneInit",
+                                              "OnPlayerPostLimbDraw",    "OnPlayerFilterInput" };
 static const S2HModRequirements sRequirements = { sizeof(S2HModRequirements), sRequiredHooks,
                                                   ARRAY_COUNT(sRequiredHooks) };
 
@@ -590,9 +593,13 @@ static bool HasLockOn(Player* player) {
     return Player_IsZTargeting(player) && player->focusActor != NULL && player->focusActor->update != NULL;
 }
 
-// Let the native meter finish its pending drain; resetting here cancels the payment.
 static bool SpendMagic(const RodConfig* cfg, Player* player, PlayState* play, s16 cost, u8 backfireChance) {
     if (Magic_Consume(play, cost, MAGIC_CONSUME_NOW)) {
+        // CONSUME_NOW leaves the meter flashing, refusing all magic until the item resets it; a reset before the
+        // drain cancels it, so settle the resolved cost (0 after Chateau Romani) first.
+        gSaveContext.save.saveInfo.playerData.magic -= gSaveContext.magicToConsume;
+        gSaveContext.magicToConsume = 0;
+        Magic_Reset(play);
         return true;
     }
     if ((u8)(Rand_ZeroOne() * 100.0f) < backfireChance) {
@@ -992,38 +999,32 @@ static void SpawnSwingSparks(const RodConfig* cfg, Player* player, PlayState* pl
     PlayIgniteSfx(cfg, player, play, 8);
 }
 
-static void ThrowSlash(const RodConfig* cfg, Player* player, PlayState* play) {
-    Vec3f* tip = &player->meleeWeaponInfo[0].tip;
-    s16 yaw = player->actor.shape.rot.y;
-    s16 pitch = 0;
+static Vec3f GetBoltOrigin(Player* player, s16 yaw, f32 distance) {
+    Vec3f origin = player->actor.world.pos;
 
-    if (!SpendMagic(cfg, player, play, cfg->magicBolt, cfg->backfireBolt)) {
-        return;
-    }
-    if (HasLockOn(player)) {
-        yaw = Math_Vec3f_Yaw(tip, &player->focusActor->focus.pos);
-        pitch = Math_Vec3f_Pitch(tip, &player->focusActor->focus.pos);
-    }
-    LaunchBolts(cfg, player, play, tip, yaw, pitch, ROD_SET_BOLTS, cfg->slashRange);
+    origin.x += distance * Math_SinS(yaw);
+    origin.y += ROD_BOLT_SPAWN_HEIGHT;
+    origin.z += distance * Math_CosS(yaw);
+    return origin;
 }
 
-static void ThrowStab(const RodConfig* cfg, Player* player, PlayState* play) {
-    Vec3f* tip = &player->meleeWeaponInfo[0].tip;
-    Vec3f* base = &player->meleeWeaponInfo[0].base;
-    s16 yaw;
-    s16 pitch;
-
+static void ThrowSwingBolts(const RodConfig* cfg, Player* player, PlayState* play, u8 count, f32 range) {
     if (!SpendMagic(cfg, player, play, cfg->magicBolt, cfg->backfireBolt)) {
         return;
     }
-    if (HasLockOn(player)) {
-        yaw = Math_Vec3f_Yaw(tip, &player->focusActor->focus.pos);
-        pitch = Math_Vec3f_Pitch(tip, &player->focusActor->focus.pos);
-    } else {
-        yaw = Math_Vec3f_Yaw(base, tip);
-        pitch = Math_Vec3f_Pitch(base, tip);
+    s16 yaw = player->actor.shape.rot.y;
+    s16 pitch = 0;
+    f32 distance = ROD_BOLT_SPAWN_DISTANCE;
+    Vec3f* target = HasLockOn(player) ? &player->focusActor->focus.pos : NULL;
+    if (target != NULL) {
+        yaw = Math_Vec3f_Yaw(&player->actor.world.pos, target);
+        distance = MIN(distance, Math_Vec3f_DistXZ(&player->actor.world.pos, target) * 0.5f);
     }
-    LaunchBolts(cfg, player, play, tip, yaw, pitch, 1, cfg->boltLifetime * cfg->boltSpeed);
+    Vec3f origin = GetBoltOrigin(player, yaw, distance);
+    if (target != NULL) {
+        pitch = Math_Vec3f_Pitch(&origin, target);
+    }
+    LaunchBolts(cfg, player, play, &origin, yaw, pitch, count, range);
 }
 
 static void ThrowLine(const RodConfig* cfg, Player* player, PlayState* play) {
@@ -1033,27 +1034,18 @@ static void ThrowLine(const RodConfig* cfg, Player* player, PlayState* play) {
     StartLine(cfg, player, play);
 }
 
-static void ProcessSwing(const RodConfig* cfg, Player* player, PlayState* play) {
+static void CastForSwing(const RodConfig* cfg, Player* player, PlayState* play, u8 weaponAnim) {
     RodState* state = cfg->state;
-    u8 weaponAnim = player->meleeWeaponAnimation;
-
-    SpawnSwingSparks(cfg, player, play);
-
-    if (IsSpinAnim(weaponAnim)) {
-        if (!state->spinActive) {
-            StartSpin(cfg, player, play, weaponAnim == PLAYER_MWA_BIG_SPIN_1H || weaponAnim == PLAYER_MWA_BIG_SPIN_2H);
-        }
-        UpdateSpin(cfg, player, play);
-    } else if (state->spinActive) {
-        StopSpin(cfg);
-    }
-
-    if (weaponAnim == state->lastSwing) {
-        return;
-    }
-    state->lastSwing = weaponAnim;
 
     switch (weaponAnim) {
+        case PLAYER_MWA_SPIN_ATTACK_1H:
+        case PLAYER_MWA_SPIN_ATTACK_2H:
+            StartSpin(cfg, player, play, false);
+            break;
+        case PLAYER_MWA_BIG_SPIN_1H:
+        case PLAYER_MWA_BIG_SPIN_2H:
+            StartSpin(cfg, player, play, true);
+            break;
         case PLAYER_MWA_FORWARD_SLASH_1H:
         case PLAYER_MWA_FORWARD_SLASH_2H:
         case PLAYER_MWA_FORWARD_COMBO_1H:
@@ -1068,13 +1060,13 @@ static void ProcessSwing(const RodConfig* cfg, Player* player, PlayState* play) 
         case PLAYER_MWA_LEFT_COMBO_2H:
         case PLAYER_MWA_BACKSLASH_RIGHT:
         case PLAYER_MWA_BACKSLASH_LEFT:
-            ThrowSlash(cfg, player, play);
+            ThrowSwingBolts(cfg, player, play, ROD_SET_BOLTS, cfg->slashRange);
             break;
         case PLAYER_MWA_STAB_1H:
         case PLAYER_MWA_STAB_2H:
         case PLAYER_MWA_STAB_COMBO_1H:
         case PLAYER_MWA_STAB_COMBO_2H:
-            ThrowStab(cfg, player, play);
+            ThrowSwingBolts(cfg, player, play, 1, cfg->boltLifetime * cfg->boltSpeed);
             break;
         case PLAYER_MWA_FLIPSLASH_START:
         case PLAYER_MWA_JUMPSLASH_START:
@@ -1090,6 +1082,22 @@ static void ProcessSwing(const RodConfig* cfg, Player* player, PlayState* play) 
         default:
             break;
     }
+}
+
+// Each swing casts once: a spin that failed to pay must not roll its backfire again on every frame.
+static void ProcessSwing(const RodConfig* cfg, Player* player, PlayState* play) {
+    RodState* state = cfg->state;
+    u8 weaponAnim = player->meleeWeaponAnimation;
+
+    SpawnSwingSparks(cfg, player, play);
+    if (!IsSpinAnim(weaponAnim) && state->spinActive) {
+        StopSpin(cfg);
+    }
+    if (weaponAnim != state->lastSwing) {
+        state->lastSwing = weaponAnim;
+        CastForSwing(cfg, player, play, weaponAnim);
+    }
+    UpdateSpin(cfg, player, play);
 }
 
 static bool CanCharge(Player* player, PlayState* play) {
@@ -1108,10 +1116,9 @@ static bool CanCharge(Player* player, PlayState* play) {
 
 // The engine owns Link in these states: the rod stops charging and falls silent until they end.
 static bool IsRodStolenByEngine(Player* player, PlayState* play) {
-    const u32 stolenByEngine = PLAYER_STATE1_DEAD | PLAYER_STATE1_20000000 | PLAYER_STATE1_1 |
-                               PLAYER_STATE1_10000000 | PLAYER_STATE1_TALKING | PLAYER_STATE1_400 |
-                               PLAYER_STATE1_4000000 | PLAYER_STATE1_2000 | PLAYER_STATE1_4000 |
-                               PLAYER_STATE1_200000 | PLAYER_STATE1_800000;
+    const u32 stolenByEngine = PLAYER_STATE1_DEAD | PLAYER_STATE1_20000000 | PLAYER_STATE1_1 | PLAYER_STATE1_10000000 |
+                               PLAYER_STATE1_TALKING | PLAYER_STATE1_400 | PLAYER_STATE1_4000000 | PLAYER_STATE1_2000 |
+                               PLAYER_STATE1_4000 | PLAYER_STATE1_200000 | PLAYER_STATE1_800000;
     return Player_InCsMode(play) || (player->stateFlags1 & stolenByEngine) ||
            (player->stateFlags3 & PLAYER_STATE3_FLYING_WITH_HOOKSHOT);
 }
@@ -1197,16 +1204,49 @@ static void ExitAim(const RodConfig* cfg, Player* player, PlayState* play) {
 static void FireAimedBolt(const RodConfig* cfg, Player* player, PlayState* play) {
     s16 yaw;
     s16 pitch;
-    Vec3f startPos;
 
     if (!SpendMagic(cfg, player, play, cfg->magicBolt, cfg->backfireBolt)) {
         return;
     }
     Z64Aiming_GetDirection(player, &yaw, &pitch);
-    startPos.x = player->actor.world.pos.x + 30.0f * Math_SinS(yaw);
-    startPos.y = player->actor.world.pos.y + 40.0f;
-    startPos.z = player->actor.world.pos.z + 30.0f * Math_CosS(yaw);
+    Vec3f startPos = GetBoltOrigin(player, yaw, ROD_BOLT_SPAWN_DISTANCE);
     LaunchBolts(cfg, player, play, &startPos, yaw, pitch, 1, cfg->boltLifetime * cfg->boltSpeed);
+}
+
+// Mirrors Player_ActionHandler_0: while Tatl has something to say, C-Up is hers, not the rod's.
+static bool IsTatlWaitingForCUp(Player* player) {
+    Actor* focus = player->focusActor;
+
+    if (player->tatlTextId != 0) {
+        return true;
+    }
+    return focus != NULL && (CHECK_FLAG_ALL(focus->flags, ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_TALK_WITH_C_UP) ||
+                             focus->hintId != TATL_HINT_ID_NONE);
+}
+
+static bool CanEnterAim(const RodConfig* cfg, Player* player, PlayState* play) {
+    return player->meleeWeaponState == PLAYER_MELEE_WEAPON_STATE_0 && !cfg->state->charging &&
+           !IsTatlWaitingForCUp(player) && !IsRodStolenByEngine(player, play);
+}
+
+// Vanilla reads C-Up as its own first-person look and the rod button as a sword swing; the rod reads the raw pad.
+static void FilterRodButtons(Player* player, Input* input) {
+    const RodConfig* cfg = sRodInHand;
+
+    if (cfg == NULL || gPlayState == NULL || player->heldItemAction != PLAYER_IA_CUSTOM) {
+        return;
+    }
+    if (cfg->state->aiming) {
+        u16 claimed = FindButtonMask(cfg) | BTN_A | BTN_B | BTN_CUP;
+
+        input->cur.button &= ~claimed;
+        input->press.button &= ~claimed;
+        return;
+    }
+    if (CHECK_BTN_ALL(input->press.button, BTN_CUP) && CanEnterAim(cfg, player, gPlayState)) {
+        cfg->state->aimRequested = true;
+        input->press.button &= ~BTN_CUP;
+    }
 }
 
 static void UpdateAim(const RodConfig* cfg, Player* player, PlayState* play) {
@@ -1231,6 +1271,7 @@ static void ResetRod(const RodConfig* cfg, PlayState* play) {
     RodState* state = cfg->state;
 
     ClearCharge(cfg);
+    state->aimRequested = false;
     state->lastSwing = PLAYER_MWA_MAX;
     state->jumpSpawned = false;
     state->lineActive = false;
@@ -1286,6 +1327,7 @@ static void StowRod(const RodConfig* cfg, Player* player, PlayState* play) {
     if (cfg->state->aiming) {
         ExitAim(cfg, player, play);
     }
+    cfg->state->aimRequested = false;
     ClearCharge(cfg);
     SilenceRod(cfg);
     EndTrail(cfg, play);
@@ -1303,9 +1345,11 @@ static int32_t HoldRod(Player* player, PlayState* play) {
 
 static void RunRodInHand(const RodConfig* cfg, Player* player, PlayState* play) {
     RodState* state = cfg->state;
+    bool isAimRequested = state->aimRequested;
 
     // Without this the host's watchdog reads four idle frames as an item that left the hand.
     Z64Items_KeepHeld(sApi);
+    state->aimRequested = false;
 
     if (state->aiming) {
         UpdateAim(cfg, player, play);
@@ -1316,8 +1360,7 @@ static void RunRodInHand(const RodConfig* cfg, Player* player, PlayState* play) 
         SilenceRod(cfg);
         return;
     }
-    if (player->meleeWeaponState == PLAYER_MELEE_WEAPON_STATE_0 && !state->charging &&
-        CHECK_BTN_ALL(play->state.input[0].press.button, BTN_CUP)) {
+    if (isAimRequested) {
         EnterAim(cfg, player, play);
         return;
     }
@@ -1379,6 +1422,7 @@ static void DropRodsOnSceneInit(s16 sceneId, s8 spawnNum) {
         state->lineActive = false;
         state->spinActive = false;
         state->aiming = false;
+        state->aimRequested = false;
         for (s32 set = 0; set < ROD_MAX_SETS; set++) {
             state->sets[set].active = false;
             state->sets[set].collidersReady = false;
@@ -1856,6 +1900,7 @@ S2H_MOD_EXPORT void ModInit(void) {
     S2H_REGISTER_HOOK(sApi, OnPlayerUpdate, TickRods);
     S2H_REGISTER_HOOK(sApi, OnPlayDrawEnd, DrawRodEffects);
     S2H_REGISTER_HOOK(sApi, OnSceneInit, DropRodsOnSceneInit);
+    S2H_REGISTER_HOOK(sApi, OnPlayerFilterInput, FilterRodButtons);
     S2H_REGISTER_HOOK_FOR_ID(sApi, ShouldActorDraw, ACTOR_PLAYER, ForgetSwordHand);
     S2H_REGISTER_HOOK(sApi, OnPlayerResolveLimbDraw, ReplaceSwordHand);
     S2H_REGISTER_HOOK(sApi, OnPlayerPostLimbDraw, CaptureSwordHand);
