@@ -36,19 +36,12 @@ static const uint32_t kChoiceActions[CHOICE_COUNT] = {
     ACTION_BIT(MARIO_ACTION_FIRST_PERSON),
 };
 
-static uint32_t sTransformButton;
-
 static void DrawHeading(void) {
     ModUI_Text("Controls");
 }
 
-static void DrawTransformNote(void) {
-    ModUI_Text(sTransformButton != 0 ? "Transform (Link / Mario): bind it under Settings > Controls > Modifier Buttons"
-                                     : "Transform needs a newer 2 Ship");
-}
-
 static void DrawItemsNote(void) {
-    ModUI_Text("C-Left, C-Down, C-Right and the D-Pad use the items on them");
+    ModUI_Text("The C buttons use the items on them; the D-Pad belongs to the style picked with L on the Map page");
 }
 
 static void DrawTargetNote(void) {
@@ -72,10 +65,6 @@ static const MarioButtonRow kButtonRows[] = {
     { "Z", NULL, NULL, MARIO_BUTTON_CVAR("Z"), BTN_Z, CHOICE_CROUCH },
     { "R", "mario_mask.note.target", DrawTargetNote, MARIO_BUTTON_CVAR("R"), BTN_R, CHOICE_TARGET },
 };
-
-uint32_t MarioControls_GetTransformButton(void) {
-    return sTransformButton;
-}
 
 static MarioButtonChoice ReadChoice(const MarioButtonRow* row) {
     const int32_t choice = CVarGetInteger(row->cvar, row->defaultChoice);
@@ -109,9 +98,6 @@ static void RegisterButtonPicker(const SOHModApi* api, const MarioButtonRow* row
 }
 
 void MarioControls_RegisterMenu(const SOHModApi* api) {
-    if (SOH_MOD_API_HAS(api, RegisterModifierButton)) {
-        sTransformButton = api->RegisterModifierButton("mario_mask.transform", "Mario Mask: Transform (Link / Mario)");
-    }
     MarioMenu_AddDrawn(api, MARIO_COLUMN_CONTROLS, "mario_mask.heading.controls", DrawHeading);
     for (int32_t rowIndex = 0; rowIndex < ARRAY_COUNT(kButtonRows); rowIndex++) {
         const MarioButtonRow* row = &kButtonRows[rowIndex];
@@ -121,6 +107,5 @@ void MarioControls_RegisterMenu(const SOHModApi* api) {
             MarioMenu_AddDrawn(api, MARIO_COLUMN_CONTROLS, row->noteId, row->drawNote);
         }
     }
-    MarioMenu_AddDrawn(api, MARIO_COLUMN_CONTROLS, "mario_mask.note.transform", DrawTransformNote);
     MarioMenu_AddDrawn(api, MARIO_COLUMN_CONTROLS, "mario_mask.note.items", DrawItemsNote);
 }

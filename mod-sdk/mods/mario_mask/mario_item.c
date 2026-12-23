@@ -2,6 +2,7 @@
 
 #include "mario_form.h"
 #include "mario_rando.h"
+#include "mario_wheel.h"
 #include "z64items.h"
 #ifdef S2H_MOD
 #include "z64formmasks.h"
@@ -49,16 +50,12 @@ static void DrawMaskGetItem(PlayState* play, MARIO_GET_ITEM_ENTRY* entry) {
     MarioItem_DrawMaskModel(play);
 }
 
-bool MarioItem_CanWearMask(Player* player) {
+static bool CanWearMask(Player* player, PlayState* play) {
     return (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !(player->stateFlags1 & MARIO_STATE1_SWIMMING);
 }
 
-static bool CanWearMask(Player* player, PlayState* play) {
-    return MarioItem_CanWearMask(player);
-}
-
 static void WearMask(PlayState* play, Player* player) {
-    sApi->ToggleForm(MARIO_FORM_KEY);
+    MarioWheel_Press(play);
 }
 
 #ifdef S2H_MOD
@@ -75,8 +72,9 @@ void MarioItem_Register(const SOHModApi* api) {
     mask.flags |= SOH_CUSTOM_ITEM_INSTANT | SOH_CUSTOM_ITEM_WEARABLE;
     Z64Items_SetPlacement(&mask, MARIO_MASK_PAGE, MARIO_MASK_SLOT, 0);
     Z64Items_SetTextbox(&mask, "You got the %rMario Mask%w! A red cap&from another world.^"
-                               "Wear it with %y\xB2%w to become Mario,&who jumps, punches and dives.");
-    Z64Items_SetPauseText(&mask, "%rMario Mask&%wPress %y\xB2%w to become Mario.&Press it again to be yourself.");
+                               "Wear it with %y" MARIO_GLYPH_C "%w to become Mario,&who jumps, punches and dives.");
+    Z64Items_SetPauseText(&mask, "%rMario Mask&%wPress %y" MARIO_GLYPH_C
+                                 "%w to become Mario.&Hold it to pick a style or Link.");
     mask.getItemEntry.drawFunc = DrawMaskGetItem;
     Z64Items_SetCanUse(&mask, CanWearMask);
     Z64Items_SetAction(&mask, WearMask, NULL);

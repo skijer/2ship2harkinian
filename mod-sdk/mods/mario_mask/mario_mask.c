@@ -1,28 +1,37 @@
 #include <stdbool.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "mario_ailments.h"
 #include "mario_body.h"
-#include "mario_boosts.h"
 #include "mario_buttons.h"
+#include "mario_coins.h"
 #include "mario_config.h"
 #include "mario_controls.h"
+#include "mario_dpad.h"
+#include "mario_elements.h"
 #include "mario_form.h"
 #include "mario_item.h"
 #include "mario_menu.h"
+#include "mario_meter.h"
+#include "mario_music.h"
 #include "mario_native_items.h"
 #include "mario_net.h"
-#include "mario_page.h"
+#include "mario_nozzle.h"
 #include "mario_particles.h"
+#include "mario_pause.h"
 #include "mario_powers.h"
 #include "mario_rando.h"
 #include "mario_rom.h"
-#include "mario_shared_slots.h"
 #include "mario_story.h"
+#include "mario_timed.h"
+#include "mario_wheel.h"
 
 #define MARIO_BETA_CVAR "gMods.MarioMask.BetaNoticeVersion"
 #define MARIO_BETA_VERSION 1
 
-static const char* const sRequiredHooks[] = { "OnGameFrameUpdate" };
+static const char* const sRequiredHooks[] = { "OnGameFrameUpdate",   "OnGameStateMainStart", "OnActorPlaySfx",
+                                              "OnKaleidoInput",      "OnInterfaceDrawEnd",   "OnCameraResolveView",
+                                              "OnPlayerHealthChange" };
 static const SOHModRequirements sRequirements = { sizeof(SOHModRequirements), sRequiredHooks,
                                                   ARRAY_COUNT(sRequiredHooks) };
 static const SOHModApi* sApi;
@@ -34,7 +43,7 @@ static void TellBetaOnce(void) {
         return;
     }
     sApi->TellPlayer("Mario Mask (Beta)", "Mario Mask is a beta: expect bugs and missing moves. Please report "
-                                       "what you find in Skijer's thread on the HM Discord.");
+                                          "what you find in Skijer's thread on the HM Discord.");
     CVarSetInteger(MARIO_BETA_CVAR, MARIO_BETA_VERSION);
     CVarSave();
 }
@@ -69,38 +78,18 @@ static void FollowMarioModeSwitch(void) {
     }
 }
 
-static bool CanTransform(PlayState* play) {
-    return play != NULL && gSaveContext.gameMode == GAMEMODE_NORMAL && play->pauseCtx.state == 0 &&
-           play->msgCtx.msgMode == MSGMODE_NONE && play->transitionTrigger == TRANS_TRIGGER_OFF &&
-           !Play_InCsMode(play) && MarioRom_Get() != NULL && sApi->IsCustomItemOwned(MARIO_MASK_KEY) &&
-           MARIO_IS_HUMAN(GET_PLAYER(play)) && MarioItem_CanWearMask(GET_PLAYER(play));
-}
-
-// Only from Link to Mario: Mario's own buttons turn him back, and a press that another form used must not count.
-static void FollowTransformButton(PlayState* play) {
-    static bool sWasTransformed = false;
-    const bool isTransformed = sApi->GetActiveForm() != NULL;
-    const bool isLink = !isTransformed && !sWasTransformed;
-
-    sWasTransformed = isTransformed;
-    if (isLink && CanTransform(play) && (play->state.input[0].press.button & MarioControls_GetTransformButton())) {
-        sApi->ToggleForm(MARIO_FORM_KEY);
-    }
-}
-
 static void UpdateFrame(void) {
     FinishSetupOnFirstFrame();
     FollowMarioModeSwitch();
-    FollowTransformButton(gPlayState);
     MarioPowers_GrantWithMask();
     MarioStory_Update(gPlayState);
-    MarioSharedSlots_Update(gPlayState);
+    MarioTimed_Update(gPlayState);
+    MarioWheel_Update(gPlayState);
     MarioParticles_EnsureActor(gPlayState);
 }
 
 SOH_MOD_EXPORT void ModSetApi(const SOHModApi* api) {
     sApi = api;
-    MarioBoosts_SetApi(api);
 }
 
 SOH_MOD_EXPORT const SOHModRequirements* ModGetRequirements(void) {
@@ -121,10 +110,17 @@ SOH_MOD_EXPORT void ModInit(void) {
     MarioParticles_Register(sApi);
     MarioButtons_Register(sApi);
     MarioNativeItems_Register(sApi);
+    MarioAilments_Register(sApi);
     MarioItem_Register(sApi);
-    MarioPage_Register(sApi);
+    MarioElements_Register(sApi);
+    MarioCoins_Register(sApi);
+    MarioMeter_Register(sApi);
+    MarioNozzle_Register(sApi);
+    MarioMusic_Register(sApi);
+    MarioDPad_Register(sApi);
+    MarioPause_Register(sApi);
+    MarioWheel_Register(sApi);
     MarioPowers_Register(sApi);
-    MarioSharedSlots_Register(sApi);
     MarioForm_Register(sApi);
     SOH_REGISTER_HOOK(sApi, OnGameFrameUpdate, UpdateFrame);
 }

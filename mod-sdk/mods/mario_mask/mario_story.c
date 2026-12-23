@@ -4,44 +4,12 @@
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "mario_counterparts.h"
 #include "mario_item.h"
 #include "mario_menu.h"
-#include "mario_powers.h"
 #include "mario_rando.h"
 
-#define LINK_CVAR(name) "gMods.MarioMask.Links." name
-#define LINKS_ENABLED_CVAR LINK_CVAR("Enabled")
-
-typedef struct StoryLink {
-    const char* itemKey;
-    const char* shuffleOption;
-    uint8_t linkItem;
-    const char* cvar;
-    const char* label;
-} StoryLink;
-
-// The mask leads, so a save owning several linked items receives it first.
-static const StoryLink kStoryLinks[] = {
-    { MARIO_MASK_KEY, MARIO_SHUFFLE_MASK, ITEM_MASK_DEKU, LINK_CVAR("Mask"), "Mario Mask: Deku Mask" },
-    { MARIO_CAPPY_KEY, MARIO_SHUFFLE_ITEMS, ITEM_BOW, LINK_CVAR("Cappy"), "Cappy: Hero's Bow" },
-    { MARIO_FIRE_FLOWER_KEY, MARIO_SHUFFLE_ITEMS, ITEM_ARROW_FIRE, LINK_CVAR("FireFlower"), "Fire Flower: Fire Arrow" },
-    { MARIO_ICE_FLOWER_KEY, MARIO_SHUFFLE_ITEMS, ITEM_ARROW_ICE, LINK_CVAR("IceFlower"), "Ice Flower: Ice Arrow" },
-    { MARIO_GOLD_FLOWER_KEY, MARIO_SHUFFLE_ITEMS, ITEM_ARROW_LIGHT, LINK_CVAR("GoldFlower"),
-      "Golden Flower: Light Arrow" },
-    { MARIO_BOBOMB_KEY, MARIO_SHUFFLE_ITEMS, ITEM_BOMB, LINK_CVAR("Bobomb"), "Bob-omb: Bombs" },
-    { MARIO_SHELL_KEY, MARIO_SHUFFLE_ITEMS, ITEM_MAGIC_BEANS, LINK_CVAR("Shell"), "Green Shell: Magic Beans" },
-    { MARIO_HAMMER_KEY, MARIO_SHUFFLE_ITEMS, ITEM_DEKU_STICK, LINK_CVAR("Hammer"), "Super Hammer: Deku Stick" },
-    { MARIO_POW_KEY, MARIO_SHUFFLE_ITEMS, ITEM_DEKU_NUT, LINK_CVAR("Pow"), "POW Block: Deku Nut" },
-    { MARIO_BULLET_KEY, MARIO_SHUFFLE_ITEMS, ITEM_BOMBCHU, LINK_CVAR("Bullet"), "Bullet Bill: Bombchu" },
-    { MARIO_KING_KEY, MARIO_SHUFFLE_ITEMS, ITEM_POWDER_KEG, LINK_CVAR("King"), "King Bob-omb: Powder Keg" },
-    { MARIO_CAMERA_KEY, MARIO_SHUFFLE_ITEMS, ITEM_PICTOGRAPH_BOX, LINK_CVAR("Camera"), "Lakitu Camera: Pictograph Box" },
-    { MARIO_BOO_KEY, MARIO_SHUFFLE_ITEMS, ITEM_LENS_OF_TRUTH, LINK_CVAR("Boo"), "Boo Mushroom: Lens of Truth" },
-    { MARIO_CAPE_KEY, MARIO_SHUFFLE_ITEMS, ITEM_HOOKSHOT, LINK_CVAR("Cape"), "Cape Feather: Hookshot" },
-    { MARIO_STAR_KEY, MARIO_SHUFFLE_ITEMS, ITEM_SWORD_GREAT_FAIRY, LINK_CVAR("Star"), "Super Star: Great Fairy's Sword" },
-    { MARIO_WING_CAP_KEY, MARIO_SHUFFLE_ITEMS, ITEM_MASK_DEKU, LINK_CVAR("WingCap"), "Wing Cap: Deku Mask" },
-    { MARIO_METAL_CAP_KEY, MARIO_SHUFFLE_ITEMS, ITEM_MASK_GORON, LINK_CVAR("MetalCap"), "Metal Cap: Goron Mask" },
-    { MARIO_VANISH_CAP_KEY, MARIO_SHUFFLE_ITEMS, ITEM_MASK_ZORA, LINK_CVAR("VanishCap"), "Vanish Cap: Zora Mask" },
-};
+#define LINKS_ENABLED_CVAR "gMods.MarioMask.Links.Enabled"
 
 static const SOHModApi* sApi;
 
@@ -56,27 +24,34 @@ static void RegisterSwitch(const char* label, const char* cvar, const char* tool
 
 void MarioStory_Register(const SOHModApi* api) {
     sApi = api;
-    RegisterSwitch("Sync Mario with 2Ship", LINKS_ENABLED_CVAR,
+    RegisterSwitch("Sync Mario with " MARIO_HOST_NAME, LINKS_ENABLED_CVAR,
                    "Once you own an item of the game, Mario owns the one linked to it. Off gives them all with the "
                    "mask. Whatever the randomizer shuffles is only found in the seed.",
                    false);
-    for (int32_t index = 0; index < ARRAY_COUNT(kStoryLinks); index++) {
-        RegisterSwitch(kStoryLinks[index].label, kStoryLinks[index].cvar,
+    for (int32_t index = 0; index < MarioCounterparts_GetCount(); index++) {
+        const MarioCounterpart* counterpart = MarioCounterparts_Get(index);
+
+        RegisterSwitch(counterpart->linkLabel, counterpart->linkCvar,
                        "Off gives this one with the mask; the mask itself is then not given.", true);
     }
 }
 
-static bool IsOn(const StoryLink* link) {
-    return CVarGetInteger(LINKS_ENABLED_CVAR, 0) != 0 && CVarGetInteger(link->cvar, 1) != 0;
+static bool IsOn(const MarioCounterpart* counterpart) {
+    return CVarGetInteger(LINKS_ENABLED_CVAR, 0) != 0 && CVarGetInteger(counterpart->linkCvar, 1) != 0;
 }
 
 bool MarioStory_IsLinked(const char* itemKey) {
-    for (int32_t index = 0; index < ARRAY_COUNT(kStoryLinks); index++) {
-        if (strcmp(kStoryLinks[index].itemKey, itemKey) == 0) {
-            return IsOn(&kStoryLinks[index]);
-        }
-    }
-    return false;
+    const MarioCounterpart* counterpart = MarioCounterparts_Find(itemKey);
+
+    return counterpart != NULL && IsOn(counterpart);
+}
+
+static bool IsMask(const MarioCounterpart* counterpart) {
+    return strcmp(counterpart->itemKey, MARIO_MASK_KEY) == 0;
+}
+
+static bool IsShuffled(const MarioCounterpart* counterpart) {
+    return MarioRando_IsShuffled(IsMask(counterpart) ? MARIO_SHUFFLE_MASK : MARIO_SHUFFLE_ITEMS);
 }
 
 static bool CanReceiveItem(PlayState* play) {
@@ -84,30 +59,36 @@ static bool CanReceiveItem(PlayState* play) {
            play->msgCtx.msgMode == MSGMODE_NONE && play->transitionTrigger == TRANS_TRIGGER_OFF && !Play_InCsMode(play);
 }
 
-// Switching the links on takes back what came with the mask; the mask itself is never taken.
-static bool IsTakenBack(const StoryLink* link) {
-    return strcmp(link->itemKey, MARIO_MASK_KEY) != 0;
+// Any item in the slot counts, so an upgrade such as the Longshot keeps what the Hookshot brought.
+static bool IsEarned(const MarioCounterpart* counterpart) {
+    return INV_CONTENT(counterpart->linkItem) != ITEM_NONE;
 }
 
-// One item per call: its textbox holds the next one back.
+// One item per call: its textbox holds the next one back. Switching the links on takes back what came with the mask;
+// the mask itself is never taken.
 void MarioStory_Update(PlayState* play) {
     if (!CanReceiveItem(play)) {
         return;
     }
-    for (int32_t index = 0; index < ARRAY_COUNT(kStoryLinks); index++) {
-        const StoryLink* link = &kStoryLinks[index];
-        const bool isOwned = sApi->IsCustomItemOwned(link->itemKey);
-        const bool isEarned = INV_CONTENT(link->linkItem) == link->linkItem;
+    for (int32_t index = 0; index < MarioCounterparts_GetCount(); index++) {
+        const MarioCounterpart* counterpart = MarioCounterparts_Get(index);
 
-        if (isOwned == isEarned || !IsOn(link) || MarioRando_IsShuffled(link->shuffleOption)) {
+        if (!IsOn(counterpart) || IsShuffled(counterpart)) {
+            continue;
+        }
+
+        const bool isOwned = sApi->IsCustomItemOwned(counterpart->itemKey);
+        const bool isEarned = IsEarned(counterpart);
+
+        if (isOwned == isEarned) {
             continue;
         }
         if (isEarned) {
-            sApi->GiveCustomItem(play, link->itemKey);
+            sApi->GiveCustomItem(play, counterpart->itemKey);
             return;
         }
-        if (IsTakenBack(link)) {
-            sApi->SetCustomItemOwned(link->itemKey, false);
+        if (!IsMask(counterpart)) {
+            sApi->SetCustomItemOwned(counterpart->itemKey, false);
         }
     }
 }

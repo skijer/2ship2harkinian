@@ -10,6 +10,11 @@
 #define MARIO_SHIP_SHADING_CVAR MARIO_SYNC_CVAR("ShipShading")
 #define MARIO_COLLISION_UPDATES_CVAR MARIO_SYNC_CVAR("CollisionUpdates")
 
+#define MARIO_DAMAGE_CVAR "gMods.MarioMask.DamageTaken"
+
+#define MARIO_DAMAGE_MIN 1
+#define MARIO_DAMAGE_DEFAULT 2
+#define MARIO_DAMAGE_MAX 4
 #define MARIO_TICK_RATE_MIN 20
 #define MARIO_TICK_RATE_ORIGINAL 30
 #define MARIO_TICK_RATE_MAX 60
@@ -50,6 +55,18 @@ static void RegisterTickRate(const SOHModApi* api) {
     api->RegisterMenuWidget(&widget);
 }
 
+static void RegisterDamageTaken(const SOHModApi* api) {
+    SOHModMenuWidget widget =
+        MarioMenu_MakeWidget(MARIO_COLUMN_CONFIGURATION, SOH_MOD_MENU_INT_SLIDER, "Damage Taken (times Link's)");
+
+    widget.cvar = MARIO_DAMAGE_CVAR;
+    widget.tooltip = "How much more life than Link Mario loses to everything that hurts him.";
+    widget.defaultInt = MARIO_DAMAGE_DEFAULT;
+    widget.minInt = MARIO_DAMAGE_MIN;
+    widget.maxInt = MARIO_DAMAGE_MAX;
+    api->RegisterMenuWidget(&widget);
+}
+
 static void RegisterCollisionUpdates(const SOHModApi* api) {
     SOHModMenuWidget widget =
         MarioMenu_MakeWidget(MARIO_COLUMN_CONFIGURATION, SOH_MOD_MENU_COMBOBOX, "Collision Updates");
@@ -78,6 +95,7 @@ static void RegisterFloatSlider(const SOHModApi* api, const char* label, const c
 void MarioConfig_RegisterMenu(const SOHModApi* api) {
     MarioMenu_AddDrawn(api, MARIO_COLUMN_CONFIGURATION, "mario_mask.heading.configuration", DrawHeading);
     RegisterMarioMode(api);
+    RegisterDamageTaken(api);
     RegisterTickRate(api);
     RegisterFloatSlider(api, "Ship Shading", MARIO_SHIP_SHADING_CVAR,
                         "How much the game's lighting and shading affect Mario. 0 keeps his original SM64 colors.",
@@ -98,6 +116,10 @@ int32_t MarioConfig_GetTickRate(void) {
         return MARIO_TICK_RATE_ORIGINAL;
     }
     return rate;
+}
+
+int32_t MarioConfig_GetDamageMultiplier(void) {
+    return CLAMP(CVarGetInteger(MARIO_DAMAGE_CVAR, MARIO_DAMAGE_DEFAULT), MARIO_DAMAGE_MIN, MARIO_DAMAGE_MAX);
 }
 
 float MarioConfig_GetShipShading(void) {

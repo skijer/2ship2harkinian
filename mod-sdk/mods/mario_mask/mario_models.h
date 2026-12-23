@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "mario_host.h"
+#include "mario_painter.h"
 
 typedef enum MarioModel {
     MARIO_MODEL_WING_CAP_BOX,
@@ -11,12 +12,6 @@ typedef enum MarioModel {
     MARIO_MODEL_VANISH_CAP_BOX,
     MARIO_MODEL_CAP,
     MARIO_MODEL_SHELL,
-    MARIO_MODEL_BOBOMB_BODY,
-    MARIO_MODEL_BOBOMB_EYES,
-    MARIO_MODEL_BOBOMB_RIGHT_FOOT,
-    MARIO_MODEL_BOBOMB_LEFT_FOOT,
-    MARIO_MODEL_BOBOMB_LID,
-    MARIO_MODEL_BULLET,
     MARIO_MODEL_COUNT
 } MarioModel;
 
@@ -24,5 +19,7 @@ typedef enum MarioModel {
 bool MarioModels_Draw(PlayState* play, MarioModel model);
 // The same, centred and as large as a native get-item.
 bool MarioModels_DrawGetItem(PlayState* play, MarioModel model);
+// Its triangles for the icon painter; 0 without the ROM.
+int32_t MarioModels_Collect(MarioModel model, MarioPaintTriangle* out, int32_t capacity);
 
 #endif

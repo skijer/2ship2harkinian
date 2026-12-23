@@ -20,8 +20,6 @@ typedef struct MarioBindings {
 } MarioBindings;
 
 void MarioControls_ReadBindings(MarioBindings* bindings);
-// The modifier button that swaps Link and Mario, or 0 when the game has none to give.
-uint32_t MarioControls_GetTransformButton(void);
 void MarioControls_RegisterMenu(const SOHModApi* api);
 
 #endif

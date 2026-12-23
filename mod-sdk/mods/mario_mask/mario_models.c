@@ -5,13 +5,13 @@
 #include <string.h>
 
 #include "libsm64/decomp/tools/libmio0.h"
+#include "mario_render.h"
 #include "mario_rom.h"
 
 // SM64 (US) packs these banks with MIO0; the display lists sit at the decomp's segment offsets.
 #define COMMON0_ROM_OFFSET 0x1F2200
 #define COMMON1_ROM_OFFSET 0x201410
-#define GROUP1_ROM_OFFSET 0x12A7E0
-#define SEGMENT_OFFSET(address) ((address)&0x00FFFFFF)
+#define SM64_SEGMENT_OFFSET(address) ((address)&0x00FFFFFF)
 #define F3D_COMMAND_SIZE 8
 #define F3D_VERTEX_SIZE 16
 #define F3D_TRIANGLE_INDEX_STEP 10
@@ -27,6 +27,7 @@
 // SM64's fixed light points along (0x28, 0x28, 0x28).
 #define LIGHT_AXIS 0.57735f
 #define NORMAL_LENGTH 127.0f
+#define TEXEL_FRACTION 32.0f
 
 enum F3dOpcode {
     F3D_MOVEMEM = 0x03,
@@ -41,12 +42,7 @@ enum F3dOpcode {
     F3D_SETTIMG = 0xFD,
 };
 
-typedef enum ModelBank {
-    BANK_COMMON0,
-    BANK_COMMON1,
-    BANK_GROUP1,
-    BANK_COUNT
-} ModelBank;
+typedef enum ModelBank { BANK_COMMON0, BANK_COMMON1, BANK_COUNT } ModelBank;
 
 typedef struct Bank {
     uint32_t romOffset;
@@ -67,6 +63,8 @@ typedef struct ModelDraw {
 typedef struct Model {
     ModelBank bank;
     uint32_t displayList;
+    // Its texture is laid over the shaded material by its alpha, not cut out: the cap's M.
+    bool isDecal;
     bool isRead;
     ModelDraw draws[MODEL_DRAW_MAX];
     uint8_t drawCount;
@@ -86,19 +84,13 @@ typedef struct ModelReader {
     uint8_t ambient[3];
 } ModelReader;
 
-static Bank sBanks[BANK_COUNT] = { { COMMON0_ROM_OFFSET }, { COMMON1_ROM_OFFSET }, { GROUP1_ROM_OFFSET } };
+static Bank sBanks[BANK_COUNT] = { { COMMON0_ROM_OFFSET }, { COMMON1_ROM_OFFSET } };
 static Model sModels[MARIO_MODEL_COUNT] = {
     [MARIO_MODEL_WING_CAP_BOX] = { BANK_COMMON0, 0x19318 },
     [MARIO_MODEL_METAL_CAP_BOX] = { BANK_COMMON0, 0x19378 },
     [MARIO_MODEL_VANISH_CAP_BOX] = { BANK_COMMON0, 0x193D8 },
-    [MARIO_MODEL_CAP] = { BANK_COMMON1, 0x22F48 },
+    [MARIO_MODEL_CAP] = { BANK_COMMON1, 0x22F48, .isDecal = true },
     [MARIO_MODEL_SHELL] = { BANK_COMMON0, 0x28B78 },
-    [MARIO_MODEL_BOBOMB_BODY] = { BANK_COMMON0, 0x22D08 },
-    [MARIO_MODEL_BOBOMB_EYES] = { BANK_COMMON0, 0x22B58 },
-    [MARIO_MODEL_BOBOMB_RIGHT_FOOT] = { BANK_COMMON0, 0x23270 },
-    [MARIO_MODEL_BOBOMB_LEFT_FOOT] = { BANK_COMMON0, 0x23378 },
-    [MARIO_MODEL_BOBOMB_LID] = { BANK_COMMON0, 0x23480 },
-    [MARIO_MODEL_BULLET] = { BANK_GROUP1, 0xE8A8 },
 };
 
 static uint32_t ReadWord(const uint8_t* at) {
@@ -144,7 +136,7 @@ static void BakeShade(const ModelReader* reader, const uint8_t* normal, uint8_t*
 
 static bool ReadVertices(ModelReader* reader, uint32_t command, uint32_t address) {
     const uint32_t count = ((command >> 20) & 0xF) + 1;
-    const uint32_t offset = SEGMENT_OFFSET(address);
+    const uint32_t offset = SM64_SEGMENT_OFFSET(address);
 
     if (reader->model->drawCount == MODEL_DRAW_MAX || count > MODEL_VERTEX_MAX ||
         offset + count * F3D_VERTEX_SIZE > reader->bank->size) {
@@ -192,7 +184,7 @@ static bool ReadTriangle(ModelReader* reader, uint32_t indices) {
 
 static void ReadLight(ModelReader* reader, uint32_t command, uint32_t address) {
     const uint32_t slot = (command >> 16) & 0xFF;
-    const uint32_t offset = SEGMENT_OFFSET(address);
+    const uint32_t offset = SM64_SEGMENT_OFFSET(address);
 
     if (offset + 3 > reader->bank->size) {
         return;
@@ -215,10 +207,10 @@ static bool ReadList(ModelReader* reader, uint32_t offset, int32_t depth) {
 
         switch (command >> 24) {
             case F3D_SETTIMG:
-                if (SEGMENT_OFFSET(argument) >= reader->bank->size) {
+                if (SM64_SEGMENT_OFFSET(argument) >= reader->bank->size) {
                     return false;
                 }
-                reader->texture = reader->bank->data + SEGMENT_OFFSET(argument);
+                reader->texture = reader->bank->data + SM64_SEGMENT_OFFSET(argument);
                 break;
             case F3D_SETTILESIZE:
                 reader->width = (uint16_t)(((argument >> 12) & 0xFFF) / 4 + 1);
@@ -247,7 +239,7 @@ static bool ReadList(ModelReader* reader, uint32_t offset, int32_t depth) {
                 }
                 break;
             case F3D_DL:
-                if (!ReadList(reader, SEGMENT_OFFSET(argument), depth + 1)) {
+                if (!ReadList(reader, SM64_SEGMENT_OFFSET(argument), depth + 1)) {
                     return false;
                 }
                 if (((command >> 16) & 0xFF) == F3D_BRANCH) {
@@ -313,19 +305,30 @@ static uint32_t TextureMask(uint16_t length) {
     return mask;
 }
 
-static void SetupMaterial(Gfx** displayList, const ModelDraw* draw) {
+static void SetTextureBlend(Gfx** displayList, bool isDecal) {
+    if (isDecal) {
+        gDPSetCombineLERP((*displayList)++, TEXEL0, SHADE, TEXEL0_ALPHA, SHADE, 0, 0, 0, SHADE, COMBINED, 0,
+                          ENVIRONMENT, 0, 0, 0, 0, COMBINED);
+        gDPSetRenderMode((*displayList)++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_OPA_SURF2);
+        return;
+    }
+    gDPSetCombineLERP((*displayList)++, TEXEL0, 0, SHADE, 0, 0, 0, 0, TEXEL0, COMBINED, 0, ENVIRONMENT, 0, 0, 0, 0,
+                      COMBINED);
+    gDPSetRenderMode((*displayList)++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_TEX_EDGE2);
+}
+
+static void SetupMaterial(Gfx** displayList, const ModelDraw* draw, bool isDecal) {
     Gfx* gfx = *displayList;
 
     gDPPipeSync(gfx++);
     if (draw->texture == NULL) {
         gSPTexture(gfx++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
-        gDPSetCombineMode(gfx++, G_CC_SHADE, G_CC_PASS2);
+        gDPSetCombineLERP(gfx++, 0, 0, 0, SHADE, 0, 0, 0, SHADE, COMBINED, 0, ENVIRONMENT, 0, 0, 0, 0, COMBINED);
         gDPSetRenderMode(gfx++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_OPA_SURF2);
     } else {
         gSPTexture(gfx++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
         gDPSetTextureLUT(gfx++, G_TT_NONE);
-        gDPSetCombineMode(gfx++, G_CC_MODULATERGBDECALA, G_CC_PASS2);
-        gDPSetRenderMode(gfx++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_TEX_EDGE2);
+        SetTextureBlend(&gfx, isDecal);
         gDPLoadTextureBlock(gfx++, draw->texture, G_IM_FMT_RGBA, G_IM_SIZ_16b, draw->width, draw->height, 0,
                             G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, TextureMask(draw->width),
                             TextureMask(draw->height), G_TX_NOLOD, G_TX_NOLOD);
@@ -333,7 +336,7 @@ static void SetupMaterial(Gfx** displayList, const ModelDraw* draw) {
     *displayList = gfx;
 }
 
-bool MarioModels_Draw(PlayState* play, MarioModel id) {
+static bool DrawTinted(PlayState* play, MarioModel id, const uint8_t* tint) {
     const Model* model = GetModel(id);
 
     if (model == NULL) {
@@ -346,10 +349,11 @@ bool MarioModels_Draw(PlayState* play, MarioModel id) {
 
     gSPMatrix(displayList++, MARIO_FINALIZE_MATRIX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPClearGeometryMode(displayList++, G_LIGHTING | G_CULL_BOTH | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
+    gDPSetEnvColor(displayList++, tint[0], tint[1], tint[2], 255);
     for (uint8_t drawIndex = 0; drawIndex < model->drawCount; drawIndex++) {
         const ModelDraw* draw = &model->draws[drawIndex];
 
-        SetupMaterial(&displayList, draw);
+        SetupMaterial(&displayList, draw, model->isDecal);
         gSPVertex(displayList++, (uintptr_t)draw->vertices, draw->vertexCount, 0);
         for (uint8_t index = 0; index < draw->triangleCount; index++) {
             gSP1Triangle(displayList++, draw->triangles[index][0], draw->triangles[index][1], draw->triangles[index][2],
@@ -362,7 +366,19 @@ bool MarioModels_Draw(PlayState* play, MarioModel id) {
     return true;
 }
 
+bool MarioModels_Draw(PlayState* play, MarioModel id) {
+    Vec3f origin = { 0.0f, 0.0f, 0.0f };
+    Vec3f position;
+    uint8_t tint[3];
+
+    Matrix_MultVec3f(&origin, &position);
+    MarioRender_GetPropTint(play, position, tint);
+    return DrawTinted(play, id, tint);
+}
+
+// Like the game's get-item models, it ignores the room's light.
 bool MarioModels_DrawGetItem(PlayState* play, MarioModel id) {
+    static const uint8_t kWhite[3] = { 255, 255, 255 };
     const Model* model = GetModel(id);
 
     if (model == NULL || model->size <= 0.0f) {
@@ -374,7 +390,40 @@ bool MarioModels_DrawGetItem(PlayState* play, MarioModel id) {
     Matrix_Push();
     Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
     Matrix_Translate(-model->center[0], -model->center[1], -model->center[2], MTXMODE_APPLY);
-    MarioModels_Draw(play, id);
+    DrawTinted(play, id, kWhite);
     Matrix_Pop();
     return true;
+}
+
+static void CollectTriangle(const Model* model, const ModelDraw* draw, uint8_t triangle, MarioPaintTriangle* out) {
+    *out = (MarioPaintTriangle){
+        .texture = draw->texture, .isDecal = model->isDecal, .width = draw->width, .height = draw->height
+    };
+    for (int32_t corner = 0; corner < 3; corner++) {
+        const Vtx_t* vertex = &draw->vertices[draw->triangles[triangle][corner]].v;
+
+        for (int32_t axis = 0; axis < 3; axis++) {
+            out->positions[corner][axis] = (float)vertex->ob[axis];
+            out->shades[corner][axis] = vertex->cn[axis];
+        }
+        out->uvs[corner][0] = vertex->tc[0] / TEXEL_FRACTION;
+        out->uvs[corner][1] = vertex->tc[1] / TEXEL_FRACTION;
+    }
+}
+
+int32_t MarioModels_Collect(MarioModel id, MarioPaintTriangle* out, int32_t capacity) {
+    const Model* model = GetModel(id);
+    int32_t count = 0;
+
+    if (model == NULL) {
+        return 0;
+    }
+    for (uint8_t drawIndex = 0; drawIndex < model->drawCount; drawIndex++) {
+        const ModelDraw* draw = &model->draws[drawIndex];
+
+        for (uint8_t triangle = 0; triangle < draw->triangleCount && count < capacity; triangle++) {
+            CollectTriangle(model, draw, triangle, &out[count++]);
+        }
+    }
+    return count;
 }

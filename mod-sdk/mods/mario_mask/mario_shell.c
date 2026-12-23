@@ -6,18 +6,11 @@
 #include "mario_world.h"
 
 #define SHELL_SCALE (1.0f / MARIO_WORLD_SCALE)
-#define SWIM_FORWARD 22.0f
-#define SWIM_HEIGHT 8.0f
+// Ahead of his hands and under his chin, so they hold its rim and his face shows.
+#define SWIM_REACH 11.0f
+#define SWIM_DROP 5.0f
 
-static ColliderCylinderInit sColliderInit = { { COL_MATERIAL_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE,
-                                                COLSHAPE_CYLINDER },
-                                              { ELEM_MATERIAL_UNK2,
-                                                { DMG_GORON_PUNCH, 0x00, 0x02 },
-                                                { 0, 0, 0 },
-                                                ATELEM_ON | ATELEM_SFX_NORMAL,
-                                                ACELEM_NONE,
-                                                OCELEM_NONE },
-                                              { 34, 24, 0, { 0, 0, 0 } } };
+static ColliderCylinderInit sColliderInit = MARIO_ATTACK_CYLINDER_INIT(MARIO_DMG_SHELL, 0x02, 34, 24, 0);
 
 static ColliderCylinder sCollider;
 
@@ -27,6 +20,10 @@ static bool IsRiding(void) {
 
 static bool IsSwimming(void) {
     return MarioBody_GetAction() == SM64_ACT_WATER_SHELL_SWIMMING;
+}
+
+bool MarioShell_IsOut(void) {
+    return MarioBody_IsDriven() && (IsRiding() || IsSwimming());
 }
 
 bool MarioShell_Toggle(PlayState* play, Player* player) {
@@ -61,6 +58,21 @@ void MarioShell_Update(PlayState* play, Player* player) {
     CollisionCheck_SetAT(play, &play->colChkCtx, &sCollider.base);
 }
 
+// SM64 draws what he holds in his hands turned as his whole body is, not as the hands are.
+static void MoveToHands(void) {
+    Vec3f position;
+    int16_t pitch;
+    int16_t yaw;
+
+    if (!MarioBody_GetHeldBelow(&position, &pitch, &yaw)) {
+        return;
+    }
+    Matrix_Translate(position.x, position.y, position.z, MTXMODE_NEW);
+    MARIO_ROTATE_Y_BINANG(yaw);
+    MARIO_ROTATE_X_BINANG(pitch);
+    Matrix_Translate(0.0f, -SWIM_DROP, SWIM_REACH, MTXMODE_APPLY);
+}
+
 void MarioShell_Draw(PlayState* play, Player* player) {
     const bool isSwimming = IsSwimming();
 
@@ -68,10 +80,11 @@ void MarioShell_Draw(PlayState* play, Player* player) {
         return;
     }
     Matrix_Push();
-    Matrix_Translate(player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z, MTXMODE_NEW);
-    Matrix_RotateYS(player->actor.shape.rot.y, MTXMODE_APPLY);
     if (isSwimming) {
-        Matrix_Translate(0.0f, SWIM_HEIGHT, SWIM_FORWARD, MTXMODE_APPLY);
+        MoveToHands();
+    } else {
+        Matrix_Translate(player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z, MTXMODE_NEW);
+        MARIO_ROTATE_Y_BINANG(player->actor.shape.rot.y);
     }
     Matrix_Scale(SHELL_SCALE, SHELL_SCALE, SHELL_SCALE, MTXMODE_APPLY);
     MarioModels_Draw(play, MARIO_MODEL_SHELL);
