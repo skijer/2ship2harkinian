@@ -224,11 +224,19 @@ const S2HCustomItemDefinition* SelectWheelItem(const WheelItems& items, uint16_t
     return items.front();
 }
 
+// Fleet generates seeds without a window.
+void SaveLayoutSettings() {
+    const auto window = Ship::Context::GetRawInstance()->GetWindow();
+    if (window != nullptr) {
+        window->GetGui()->SaveConsoleVariablesNextFrame();
+    }
+}
+
 void RememberWheelSelection(uint16_t page, uint8_t slot, const char* key) {
     sWheelSelection[{ page, slot }] = key;
     const std::string setting = CVAR_CUSTOM_ITEM_MANAGER("Wheel.") + std::to_string(page) + "." + std::to_string(slot);
     CVarSetString(setting.c_str(), key);
-    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    SaveLayoutSettings();
 }
 
 bool IsNativeEntry(const S2HCustomItemDefinition* entry) {
@@ -496,7 +504,7 @@ void ResetShownPage() {
         migrated = true;
     }
     if (migrated) {
-        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        SaveLayoutSettings();
     }
     sShownPage.reset();
     sMaskPage.reset();
@@ -797,7 +805,7 @@ bool KaleidoItemManager_SetDefaultPlacement(const char* key, const S2HCustomItem
             }
         }
         CVarSetInteger(PlacementCvar(key, "ModDefaultAdopted").c_str(), 1);
-        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        SaveLayoutSettings();
     }
     sDefaultPlacements[key] = *placement;
     sLayoutFrame.reset();
@@ -820,7 +828,7 @@ bool KaleidoItemManager_SetPlacement(const char* key, const S2HCustomItemPlaceme
     CVarSetInteger(PlacementCvar(key, "Slot").c_str(), placement->slot);
     CVarSetInteger(PlacementCvar(key, "DispositionVersion").c_str(), 2);
     sLayoutFrame.reset();
-    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    SaveLayoutSettings();
     return true;
 }
 
@@ -832,7 +840,7 @@ void KaleidoItemManager_ResetPlacement(const char* key) {
     CVarClear(PlacementCvar(key, "Page").c_str());
     CVarClear(PlacementCvar(key, "Slot").c_str());
     sLayoutFrame.reset();
-    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    SaveLayoutSettings();
 }
 
 uint32_t KaleidoItemManager_GetSlotItemCount(uint16_t page, uint8_t slot) {
@@ -1612,7 +1620,7 @@ bool KaleidoMaskEquipment_Draw(PlayState* play) {
 void KaleidoItemManager_SetPauseVisible(const char* key, bool visible) {
     CVarSetInteger(PlacementCvar(key, "Hidden").c_str(), visible ? 0 : 1);
     sLayoutFrame.reset();
-    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    SaveLayoutSettings();
 }
 bool KaleidoItemManager_SetWheelSelection(uint16_t page, uint8_t slot, const char* key) {
     if (CustomItemRegistry_Find(key) == nullptr) {

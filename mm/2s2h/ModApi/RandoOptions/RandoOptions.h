@@ -40,11 +40,11 @@ uint8_t RandoOptions_GetForSeed(const char* key);
 #ifdef __cplusplus
 }
 
+#include <map>
 #include <string>
-#include <vector>
 
 void RandoOptions_Init();
-std::vector<std::string> RandoOptions_GetCvars();
+std::map<std::string, uint8_t> RandoOptions_GetMenuChoices();
 
 void RandoOptions_BeginSeedGeneration();
 void RandoOptions_EndSeedGeneration();

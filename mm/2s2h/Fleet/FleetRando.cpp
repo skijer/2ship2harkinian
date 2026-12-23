@@ -493,8 +493,8 @@ nlohmann::json DumpSettings() {
             settings[option.cvar] = CVarGetInteger(option.cvar, option.defaultValue);
         }
     }
-    for (const std::string& cvar : RandoOptions_GetCvars()) {
-        settings[cvar] = CVarGetInteger(cvar.c_str(), 0);
+    for (const auto& [cvar, choice] : RandoOptions_GetMenuChoices()) {
+        settings[cvar] = choice;
     }
     nlohmann::json excluded = nlohmann::json::array();
     for (RandoCheckId check : Rando::GetExcludedChecksFromConfig()) {
