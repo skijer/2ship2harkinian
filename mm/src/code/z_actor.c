@@ -4114,12 +4114,14 @@ void Attention_FindActorInCategory(PlayState* play, ActorContext* actorCtx, Play
         }
 
         // Determine the closest enemy actor to player within a range. Used for playing enemy background music.
-        if ((actorCategory == ACTORCAT_ENEMY) &&
-            CHECK_FLAG_ALL(actor->flags, ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE)) {
-            if ((actor->xyzDistToPlayerSq < SQ(500.0f)) && (actor->xyzDistToPlayerSq < sBgmEnemyDistSq)) {
-                actorCtx->attention.bgmEnemy = actor;
-                sBgmEnemyDistSq = actor->xyzDistToPlayerSq;
-            }
+        if (GameInteractor_Should(VB_DETECT_BGM_ENEMY,
+                                  (actorCategory == ACTORCAT_ENEMY) &&
+                                      CHECK_FLAG_ALL(actor->flags, ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE) &&
+                                      (actor->xyzDistToPlayerSq < SQ(500.0f)) &&
+                                      (actor->xyzDistToPlayerSq < sBgmEnemyDistSq),
+                                  actor, &sBgmEnemyDistSq, (int32_t)actorCategory)) {
+            actorCtx->attention.bgmEnemy = actor;
+            sBgmEnemyDistSq = actor->xyzDistToPlayerSq;
         }
 
         // Ignore the current focus actor unless it is refindable

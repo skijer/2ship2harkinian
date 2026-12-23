@@ -35,6 +35,8 @@ SERVICE_PERMISSIONS = {
     "Microphone_Open": "microphone", "Microphone_Read": "microphone", "Microphone_Close": "microphone",
     "PickUserFile": "files", "SaveToModsFolder": "files", "ReadModsFolderFiles": "files", "UserFiles_ReadMods": "files", "ExtractRomToModsFolder": "files",
     "UserFiles_Pick": "files", "UserFiles_SaveToMods": "files", "UserFiles_ExtractRomToMods": "files",
+    "OpenUserFile": "files", "ReadUserFile": "files", "CloseUserFile": "files",
+    "UserFiles_Open": "files", "UserFiles_Read": "files", "UserFiles_Close": "files",
     "ExportArchiveFiles": "files", "ExtractRom": "files", "O2rExtractor_ExportFiles": "files",
     "O2rExtractor_Run": "files",
     "MountUserArchive": "files", "UserFiles_MountArchive": "files",

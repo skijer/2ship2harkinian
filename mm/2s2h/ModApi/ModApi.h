@@ -28,8 +28,10 @@ extern "C" {
 #include "2s2h/ModApi/Microphone/Microphone.h"
 #include "2s2h/ModApi/ModDialogs/ModDialogs.h"
 #include "2s2h/ModApi/ModMenu/ModMenu.h"
+#include "2s2h/ModApi/ModGamepad/ModGamepad.h"
 #include "2s2h/ModApi/ModMessages/ModMessages.h"
 #include "2s2h/ModApi/ModStorage/ModStorage.h"
+#include "2s2h/ModApi/MusicDuck/MusicDuck.h"
 #include "2s2h/ModApi/O2rExtractor/O2rExtractor.h"
 #include "2s2h/ModApi/OcarinaSongs/OcarinaSongRegistry.h"
 #include "2s2h/ModApi/Player/PlayerHookTypes.h"
@@ -265,11 +267,34 @@ typedef struct {
     // The Lens of Truth stays on while any owner claims it; showsCircle false reveals across the whole screen.
     bool (*RequestLens)(const char* owner, bool showsCircle);
     void (*ReleaseLens)(const char* owner);
+    // The physical gamepads on a port, read past the controller mapper: S2H_GAMEPAD_* bits, S2HGamepadStick sticks.
+    bool (*IsGamepadConnected)(uint8_t port);
+    uint32_t (*GetGamepadButtons)(uint8_t port);
+    bool (*GetGamepadStick)(uint8_t port, uint8_t stick, float* x, float* y);
+    // Like PickUserFile, but the file stays on disk and the mod reads byte ranges of it until it closes it.
+    bool (*OpenUserFile)(const char* title, const char* filterName, const char* filterPatterns,
+                         S2HUserFileStream* file);
+    bool (*ReadUserFile)(S2HUserFileStream* file, uint64_t offset, void* buffer, uint64_t size);
+    void (*CloseUserFile)(S2HUserFileStream* file);
+    // Lowers the game's BGM (not fanfares or sound effects) while the mod plays music of its own; see MusicDuck.h.
+    bool (*RequestMusicDuck)(const char* owner, float volume, float fadeSeconds);
+    void (*ReleaseMusicDuck)(const char* owner, float fadeSeconds);
+    // The key of the mod quest the loaded file belongs to, or NULL for the game's own files.
+    const char* (*GetQuest)(void);
+    // The key of the quest the calling mod's manifest declares, or NULL when it declares none or the host refused it.
+    const char* (*GetDeclaredQuest)(void);
+    // A hook that runs whether the mod's quest is awake or asleep; on a mod without a quest, RegisterHookByName.
+    bool (*RegisterPersistentHookByName)(const char* name, void* callback);
 } S2HModApi;
 
 #define S2H_REGISTER_HOOK(api, name, callback) ((api)->RegisterHookByName(#name, (void*)S2H_CheckHook_##name(callback)))
 #define S2H_REGISTER_HOOK_FOR_ID(api, name, id, callback) \
     ((api)->RegisterHookForIdByName(#name, (id), (void*)S2H_CheckHook_##name(callback)))
+// Falls back to S2H_REGISTER_HOOK on a host without mod quests, where every hook already always runs.
+#define S2H_REGISTER_PERSISTENT_HOOK(api, name, callback)                                    \
+    (S2H_MOD_API_HAS(api, RegisterPersistentHookByName)                                      \
+         ? (api)->RegisterPersistentHookByName(#name, (void*)S2H_CheckHook_##name(callback)) \
+         : S2H_REGISTER_HOOK(api, name, callback))
 #define S2H_MOD_API_MEMBER_SIZE(member) (offsetof(S2HModApi, member) + sizeof(((S2HModApi*)0)->member))
 #define S2H_MOD_API_MATCHES(api) ((api) != NULL && (api)->tableSize >= S2H_MOD_API_MEMBER_SIZE(HasHook))
 #define S2H_MOD_API_HAS(api, member) ((api) != NULL && (api)->tableSize >= S2H_MOD_API_MEMBER_SIZE(member))

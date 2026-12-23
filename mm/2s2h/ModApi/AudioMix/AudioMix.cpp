@@ -1,8 +1,9 @@
 #include "AudioMix.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
+#include <deque>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -12,14 +13,13 @@
 
 namespace {
 
-constexpr uint32_t MaxCallbacks = 8;
 constexpr const char* MasterVolumeCvar = "gSettings.Audio.MasterVolume";
 
 struct Registration {
     S2HAudioMixFunc callback;
     std::string volumeCvar;
     const char* groupCvar;
-    std::atomic<float> gain;
+    float gain;
 };
 
 const char* GroupCvar(uint8_t group) {
@@ -35,10 +35,9 @@ const char* GroupCvar(uint8_t group) {
     }
 }
 
-// The audio thread may iterate while mods are still loading: the count is published with release/acquire, and the
-// thread only ever reads gains, never CVars.
-Registration sRegistrations[MaxCallbacks];
-std::atomic<uint32_t> sCount = 0;
+// The game thread registers and refreshes gains while the audio thread mixes, so both hold this lock.
+std::mutex sRegistrationsLock;
+std::deque<Registration> sRegistrations;
 std::vector<int16_t> sScratch;
 
 float ReadVolume(const char* cvar) {
@@ -47,15 +46,14 @@ float ReadVolume(const char* cvar) {
 
 void RefreshGains() {
     const float master = ReadVolume(MasterVolumeCvar);
-    const uint32_t count = sCount.load(std::memory_order_acquire);
+    const std::lock_guard<std::mutex> lock(sRegistrationsLock);
 
-    for (uint32_t index = 0; index < count; ++index) {
-        Registration& registration = sRegistrations[index];
+    for (Registration& registration : sRegistrations) {
         float gain = master * ReadVolume(registration.groupCvar);
         if (!registration.volumeCvar.empty()) {
             gain *= ReadVolume(registration.volumeCvar.c_str());
         }
-        registration.gain.store(gain, std::memory_order_relaxed);
+        registration.gain = gain;
     }
 }
 
@@ -66,16 +64,14 @@ int16_t AddSaturating(int16_t mixed, int32_t addition) {
 } // namespace
 
 bool AudioMix_RegisterInGroup(S2HAudioMixFunc callback, uint8_t group, const char* volumeCvar) {
-    const uint32_t count = sCount.load(std::memory_order_relaxed);
-
-    if (callback == nullptr || count >= MaxCallbacks || group >= S2H_AUDIO_GROUP_MAX) {
+    if (callback == nullptr || group >= S2H_AUDIO_GROUP_MAX) {
         return false;
     }
-    sRegistrations[count].callback = callback;
-    sRegistrations[count].groupCvar = GroupCvar(group);
-    sRegistrations[count].volumeCvar = volumeCvar != nullptr ? volumeCvar : "";
-    sRegistrations[count].gain.store(1.0f, std::memory_order_relaxed);
-    sCount.store(count + 1, std::memory_order_release);
+    {
+        const std::lock_guard<std::mutex> lock(sRegistrationsLock);
+        sRegistrations.push_back(
+            Registration{ callback, volumeCvar != nullptr ? volumeCvar : "", GroupCvar(group), 1.0f });
+    }
     RefreshGains();
     return true;
 }
@@ -85,8 +81,8 @@ bool AudioMix_Register(S2HAudioMixFunc callback) {
 }
 
 void AudioMix_Run(int16_t* samples, uint32_t frameCount) {
-    const uint32_t count = sCount.load(std::memory_order_acquire);
-    if (count == 0 || frameCount == 0) {
+    const std::lock_guard<std::mutex> lock(sRegistrationsLock);
+    if (sRegistrations.empty() || frameCount == 0) {
         return;
     }
 
@@ -95,18 +91,18 @@ void AudioMix_Run(int16_t* samples, uint32_t frameCount) {
         sScratch.resize(needed);
     }
 
-    for (uint32_t index = 0; index < count; ++index) {
-        const float gain = sRegistrations[index].gain.load(std::memory_order_relaxed);
-        if (gain <= 0.0f) {
+    for (const Registration& registration : sRegistrations) {
+        if (registration.gain <= 0.0f) {
             continue;
         }
 
         std::fill_n(sScratch.begin(), needed, static_cast<int16_t>(0));
-        sRegistrations[index].callback(sScratch.data(), frameCount);
+        registration.callback(sScratch.data(), frameCount);
 
         for (size_t sample = 0; sample < needed; ++sample) {
             if (sScratch[sample] != 0) {
-                samples[sample] = AddSaturating(samples[sample], static_cast<int32_t>(sScratch[sample] * gain));
+                samples[sample] =
+                    AddSaturating(samples[sample], static_cast<int32_t>(sScratch[sample] * registration.gain));
             }
         }
     }

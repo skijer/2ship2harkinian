@@ -4067,7 +4067,8 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList1, G
              ((((player->transformation != PLAYER_FORM_HUMAN) && (player->currentMask >= PLAYER_MASK_FIERCE_DEITY)) &&
                ((player->transformation + PLAYER_MASK_FIERCE_DEITY) != player->currentMask)) &&
               (player->skelAnime.curFrame >= 10.0f)))) {
-            if (func_80127438(play, player, player->currentMask)) {
+            if (func_80127438(play, player, player->currentMask) &&
+                GameInteractor_Should(VB_DRAW_PLAYER_MASK, true, player->currentMask, play)) {
                 s32 maskMinusOne = player->currentMask - 1;
 
                 OPEN_DISPS(play->state.gfxCtx);

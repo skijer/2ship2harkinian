@@ -18,6 +18,7 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ModApi/CustomItemRegistry/CustomItemRegistry.h"
 #include "2s2h/ModApi/RandoItems/RandoItems.h"
+#include "2s2h/ModApi/TestSpeed/TestSpeed.h"
 #include "2s2h/Rando/Rando.h"
 #include "2s2h/SaveManager/SaveSections.h"
 #include "2s2h/ShipInit.hpp"
@@ -760,17 +761,10 @@ bool RunSave(PlayState* play, const std::string& mode) {
 
 } // namespace
 
-// Local probe runs ask for turbo from the environment; Fleet's field tests toggle it with TestTurbo.
-static bool sIsTurbo = std::getenv("S2H_TEST_TURBO") != nullptr;
-
-bool FleetFieldTest_IsTurbo() {
-    return sIsTurbo;
-}
-
 std::optional<std::string> FleetFieldTest_Request(const std::string& request, const nlohmann::json& input) {
     if (request == "TestTurbo") {
-        sIsTurbo = input.value("on", false);
-        return nlohmann::json{ { "turbo", sIsTurbo } }.dump();
+        TestSpeed_SetUncapped("fleet-test", input.value("on", false));
+        return nlohmann::json{ { "turbo", TestSpeed_IsUncapped() } }.dump();
     }
     if (request == "TestItemPhoto") {
         sPhoto = { input.value("owner", std::string{}), input.value("item", std::string{}), true, 0,

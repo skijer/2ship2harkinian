@@ -15895,7 +15895,8 @@ void Player_Action_25(Player* this, PlayState* play) {
                     func_80840980(this, NA_SE_VO_LI_FALL_L);
                 }
 
-                if ((this->actor.bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
+                if (GameInteractor_Should(VB_PLAYER_GRAB_LEDGE, true, this) &&
+                    (this->actor.bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
                     !(this->stateFlags1 & (PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_8000000)) &&
                     (this->speedXZ > 0.0f)) {
                     if ((this->transformation != PLAYER_FORM_GORON) &&

@@ -31,6 +31,12 @@ const char* ModLabels_Get(S2HLabelKind kind, int32_t language, int32_t index);
 
 #ifdef __cplusplus
 }
+
+#include <string>
+
+// A quest's labels show while it is awake; asleep, the labels from before it woke come back.
+void ModLabels_WakeQuest(const std::string& quest);
+void ModLabels_SleepQuest(const std::string& quest);
 #endif
 
 #endif

@@ -12,6 +12,7 @@
 #include "2s2h/Enhancements/Enhancements.h"
 #include "2s2h/Enhancements/GfxPatcher/AuthenticGfxPatches.h"
 #include "2s2h/PresetManager/PresetManager.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
 #include "HudEditor.h"
 #include "Notification.h"
 #include "2s2h/Enhancements/Trackers/DisplayOverlay.h"
@@ -205,6 +206,28 @@ static const std::vector<const char*> mirroredWorldModes = {
 static const std::unordered_map<int32_t, const char*> damageMultiplierOptions = {
     { 0, "1x" }, { 1, "2x" }, { 2, "4x" }, { 3, "8x" }, { 4, "16x" }, { 10, "1 Hit KO" },
 };
+
+// Which world's title screen shows when a mod quest has one: listed only while one is installed
+static void DrawTitleWorldSetting() {
+    const std::vector<ModQuestWorld> choices = ModQuests_ListTitleChoices();
+    if (choices.empty()) {
+        return;
+    }
+    std::vector<std::string> names;
+    size_t selected = 0;
+    const std::string current = ModQuests_GetTitleChoice();
+    for (size_t i = 0; i < choices.size(); i++) {
+        names.push_back(choices[i].name);
+        if (choices[i].key == current) {
+            selected = i;
+        }
+    }
+    if (UIWidgets::Combobox("Title Screen", &selected, names,
+                            UIWidgets::ComboboxOptions().Tooltip(
+                                "Which world's title screen shows. Last Played follows the last file you opened."))) {
+        ModQuests_SetTitleChoice(choices[selected].key);
+    }
+}
 
 namespace BenGui {
 extern std::shared_ptr<BenMenu> mBenMenu;
@@ -1289,6 +1312,7 @@ void BenMenu::AddEnhancements() {
                      .Tooltip("After picking an empty file, asks whether it should be a randomizer file and lets "
                               "you apply one of your loaded presets before entering a name.")
                      .DefaultValue(true));
+    AddWidget(path, "Title Screen", WIDGET_CUSTOM).CustomFunction([](WidgetInfo& info) { DrawTitleWorldSetting(); });
     AddWidget(path, "Persistent Owl Saves", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Saving.PersistentOwlSaves")
         .Options(CheckboxOptions().Tooltip("Continuing a save will not remove the owl save. Playing Song of "

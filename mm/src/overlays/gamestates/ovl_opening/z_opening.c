@@ -12,6 +12,7 @@
 #include "regs.h"
 
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
 
 void TitleSetup_SetupTitleScreen(TitleSetupState* this) {
     static s32 sOpeningEntrances[] = { ENTRANCE(CUTSCENE, 0), ENTRANCE(CUTSCENE, 1) };
@@ -56,6 +57,8 @@ void TitleSetup_Destroy(GameState* thisx) {
 void TitleSetup_Init(GameState* thisx) {
     TitleSetupState* this = (TitleSetupState*)thisx;
 
+    // 2S2H [Unbound] the title cutscene is a scene: its world goes on top before it loads
+    ModQuests_ShowTitleWorld();
     GameState_SetFramerateDivisor(&this->state, 1);
     Matrix_Init(&this->state);
     ShrinkWindow_Init();

@@ -2,10 +2,13 @@
 #include "2s2h/ModApi/ModDungeons/DungeonRegistry.h"
 #include "2s2h/ModApi/ModButtons/ModButtons.h"
 #include "2s2h/ModApi/ModCounters/ModCounters.h"
+#include "2s2h/ModApi/ModPermissions/ModPermissions.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
 #include "ModApi.h"
 #include "ModStore/ModStore.h"
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <unordered_map>
@@ -100,11 +103,32 @@ void RegisterRegistryDumpCommand() {
 
 // The GameInteractor's registries are inline statics of templates: a mod instantiating them would register into
 // private copies. Every registration therefore crosses into the executable through these binders.
+// isAwake: NULL, or the flag of the registering mod's quest, which its callbacks run under.
 struct HookBinders {
-    void (*global)(void* callback);
-    void (*forId)(int32_t id, void* callback);
-    void (*forPtr)(uintptr_t ptr, void* callback);
+    void (*global)(void* callback, const bool* isAwake);
+    void (*forId)(int32_t id, void* callback, const bool* isAwake);
+    void (*forPtr)(uintptr_t ptr, void* callback, const bool* isAwake);
 };
+
+template <typename Hook, typename Callback> typename Hook::fn GateOnQuest(Callback callback, const bool* isAwake) {
+    if (isAwake == nullptr) {
+        return callback;
+    }
+    return [callback, isAwake](auto&&... args) {
+        if (*isAwake) {
+            callback(std::forward<decltype(args)>(args)...);
+        }
+    };
+}
+
+// OnModQuestAwake always runs, so a sleeping quest's mod can put back what it wrote into the game's tables.
+const bool* GetCallerAwakeFlag(const void* caller, const char* hookName) {
+    const ModIdentity* mod = ModPermissions_FindCaller(caller);
+    if (mod == nullptr || std::strcmp(hookName, "OnModQuestAwake") == 0) {
+        return nullptr;
+    }
+    return ModQuests_GetAwakeFlag(mod->name);
+}
 
 std::string sCurrentMod;
 std::unordered_set<std::string> sReportedMissing;
@@ -169,17 +193,20 @@ std::string Hex(uint64_t value) {
 std::unordered_map<std::string, HookBinders> BuildHookEntries() {
     std::unordered_map<std::string, HookBinders> entries;
 
-#define DEFINE_HOOK(name, args)                                                                                  \
-    entries[#name] = {                                                                                           \
-        [](void* callback) {                                                                                     \
-            GameInteractor::Instance->RegisterGameHook<GameInteractor::name>((S2HCb_##name)callback);            \
-        },                                                                                                       \
-        [](int32_t id, void* callback) {                                                                         \
-            GameInteractor::Instance->RegisterGameHookForID<GameInteractor::name>(id, (S2HCb_##name)callback);   \
-        },                                                                                                       \
-        [](uintptr_t ptr, void* callback) {                                                                      \
-            GameInteractor::Instance->RegisterGameHookForPtr<GameInteractor::name>(ptr, (S2HCb_##name)callback); \
-        },                                                                                                       \
+#define DEFINE_HOOK(name, args)                                                           \
+    entries[#name] = {                                                                    \
+        [](void* callback, const bool* isAwake) {                                         \
+            GameInteractor::Instance->RegisterGameHook<GameInteractor::name>(             \
+                GateOnQuest<GameInteractor::name>((S2HCb_##name)callback, isAwake));      \
+        },                                                                                \
+        [](int32_t id, void* callback, const bool* isAwake) {                             \
+            GameInteractor::Instance->RegisterGameHookForID<GameInteractor::name>(        \
+                id, GateOnQuest<GameInteractor::name>((S2HCb_##name)callback, isAwake));  \
+        },                                                                                \
+        [](uintptr_t ptr, void* callback, const bool* isAwake) {                          \
+            GameInteractor::Instance->RegisterGameHookForPtr<GameInteractor::name>(       \
+                ptr, GateOnQuest<GameInteractor::name>((S2HCb_##name)callback, isAwake)); \
+        },                                                                                \
     };
 #include "2s2h/GameInteractor/GameInteractor_HookTable.h"
 #undef DEFINE_HOOK
@@ -211,13 +238,26 @@ const HookBinders* FindHookBinders(const char* name, void* callback) {
     return &entry->second;
 }
 
-bool RegisterHookByName(const char* name, void* callback) {
+bool BindGlobalHook(const char* name, void* callback, const void* caller, bool runsWhileAsleep) {
     const HookBinders* binders = FindHookBinders(name, callback);
     if (binders == nullptr) {
         return false;
     }
-    binders->global(callback);
+    binders->global(callback, runsWhileAsleep ? nullptr : GetCallerAwakeFlag(caller, name));
     return true;
+}
+
+bool RegisterHookByName(const char* name, void* callback) {
+    return BindGlobalHook(name, callback, MOD_CALLER_ADDRESS(), false);
+}
+
+bool RegisterPersistentHookByName(const char* name, void* callback) {
+    return BindGlobalHook(name, callback, MOD_CALLER_ADDRESS(), true);
+}
+
+const char* GetDeclaredQuest() {
+    const ModIdentity* mod = ModPermissions_FindCaller(MOD_CALLER_ADDRESS());
+    return mod != nullptr ? ModQuests_GetQuestOfMod(mod->name) : nullptr;
 }
 
 bool RegisterHookForIdByName(const char* name, int32_t id, void* callback) {
@@ -225,7 +265,7 @@ bool RegisterHookForIdByName(const char* name, int32_t id, void* callback) {
     if (binders == nullptr) {
         return false;
     }
-    binders->forId(id, callback);
+    binders->forId(id, callback, GetCallerAwakeFlag(MOD_CALLER_ADDRESS(), name));
     return true;
 }
 
@@ -234,23 +274,31 @@ bool RegisterHookForPtrByName(const char* name, uintptr_t ptr, void* callback) {
     if (binders == nullptr) {
         return false;
     }
-    binders->forPtr(ptr, callback);
+    binders->forPtr(ptr, callback, GetCallerAwakeFlag(MOD_CALLER_ADDRESS(), name));
     return true;
 }
 
 // The va_list is shared by every subscriber of the flag, enhancements included: each mod reads its own copy.
-bool RegisterVB(GIVanillaBehavior flag, S2HVbCallback callback) {
+bool BindVB(GIVanillaBehavior flag, S2HVbCallback callback, const void* caller) {
     if (callback == nullptr) {
         return false;
     }
+    const bool* isAwake = GetCallerAwakeFlag(caller, "");
     GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnModVanillaBehavior>(
-        flag, [callback](GIVanillaBehavior, bool* should, va_list originalArgs) {
+        flag, [callback, isAwake](GIVanillaBehavior, bool* should, va_list originalArgs) {
+            if (isAwake != nullptr && !*isAwake) {
+                return;
+            }
             va_list args;
             va_copy(args, originalArgs);
             callback(should, args);
             va_end(args);
         });
     return true;
+}
+
+bool RegisterVB(GIVanillaBehavior flag, S2HVbCallback callback) {
+    return BindVB(flag, callback, MOD_CALLER_ADDRESS());
 }
 
 const std::unordered_map<std::string, GIVanillaBehavior>& VanillaBehaviorEntries() {
@@ -271,7 +319,7 @@ bool RegisterVBByName(const char* name, S2HVbCallback callback) {
         return false;
     }
     const auto entry = VanillaBehaviorEntries().find(name);
-    return entry != VanillaBehaviorEntries().end() && RegisterVB(entry->second, callback);
+    return entry != VanillaBehaviorEntries().end() && BindVB(entry->second, callback, MOD_CALLER_ADDRESS());
 }
 
 const char* GetHostGame() {
@@ -492,6 +540,17 @@ S2HModApi BuildTable() {
     api.RegisterModifierButton = ModButtons_Register;
     api.RequestLens = Lens_Request;
     api.ReleaseLens = Lens_Release;
+    api.IsGamepadConnected = ModGamepad_IsConnected;
+    api.GetGamepadButtons = ModGamepad_GetButtons;
+    api.GetGamepadStick = ModGamepad_GetStick;
+    api.OpenUserFile = UserFiles_Open;
+    api.ReadUserFile = UserFiles_Read;
+    api.CloseUserFile = UserFiles_Close;
+    api.RequestMusicDuck = MusicDuck_Request;
+    api.ReleaseMusicDuck = MusicDuck_Release;
+    api.GetQuest = ModQuests_GetActive;
+    api.GetDeclaredQuest = GetDeclaredQuest;
+    api.RegisterPersistentHookByName = RegisterPersistentHookByName;
     api.GetShownLayoutPage = KaleidoItemManager_GetShownLayoutPage;
     api.DrawPlayerPreview = KaleidoItemManager_DrawPlayerPreview;
     api.RegisterSequence = Unbound_RegisterSequence;
@@ -514,6 +573,7 @@ void ModApi_Init() {
     VanillaItems_Init();
     Timers_Init();
     Lens_Init();
+    MusicDuck_Init();
     AudioMix_Init();
     PlayerInput_Init();
     FormRegistry_Init();
@@ -527,7 +587,9 @@ void ModApi_Init() {
     BossRegistry_Init();
     DungeonRegistry_Init();
     ModNetwork_Init();
+    ModQuests_Init();
     ModLoader_LoadMods();
+    ModQuests_FinishLoading();
     if (Ship::Context::GetRawInstance()->GetWindow() != nullptr) {
         ModStore_Init();
     }

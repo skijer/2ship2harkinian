@@ -28,6 +28,7 @@
 #include "2s2h/BenPort.h"
 #include "2s2h/Fleet/FleetGame.h"
 #include "ModPermissions/ModPermissions.h"
+#include "ModQuests/ModQuests.h"
 #include "ModTrust/ModTrust.h"
 
 #if defined(_WIN32)
@@ -243,6 +244,7 @@ struct LoadedMod {
     std::vector<std::string> requiredHooks;
     std::vector<std::string> requiredBehaviors;
     std::vector<std::string> requiredResources;
+    std::optional<ModQuestDeclaration> quest;
     bool compatible = false;
     bool compatibilityCached = false;
 };
@@ -254,6 +256,7 @@ struct NativeModPackage {
     std::vector<std::string> requiredResources;
     std::vector<std::string> dependencies;
     std::vector<std::string> permissions;
+    std::optional<ModQuestDeclaration> quest;
     ModProvenance provenance;
 };
 
@@ -402,6 +405,27 @@ std::vector<std::string> ReadStringArray(const Json& manifest, const char* key) 
     return values;
 }
 
+std::optional<ModQuestDeclaration> ReadQuestDeclaration(const Json& manifest, const std::string& mod) {
+    const auto quest = manifest.find("quest");
+    if (quest == manifest.end() || !quest->is_object()) {
+        return std::nullopt;
+    }
+    const std::string kind = quest->value("kind", "");
+    if (kind != "romhack" && kind != "mode") {
+        SPDLOG_ERROR("[ModApi] Mod '{}' declares a quest whose kind is '{}', not 'romhack' or 'mode'", mod, kind);
+        return std::nullopt;
+    }
+    ModQuestDeclaration declaration;
+    declaration.key = quest->value("key", "");
+    declaration.name = quest->value("name", "");
+    declaration.label = quest->value("label", "");
+    declaration.isRomhack = kind == "romhack";
+    declaration.worldArchives = ReadStringArray(*quest, "world");
+    declaration.logo = quest->value("logo", "");
+    declaration.adoptsOriginalFiles = quest->value("adopt_original_files", false);
+    return declaration;
+}
+
 std::optional<NativeModPackage> ReadNativeModPackage(const std::shared_ptr<Ship::Archive>& archive,
                                                      const std::string& platform) {
     Json manifest;
@@ -442,6 +466,7 @@ std::optional<NativeModPackage> ReadNativeModPackage(const std::shared_ptr<Ship:
     package.requiredResources = ReadStringArray(manifest, "requires");
     package.dependencies = ReadStringArray(manifest, "dependencies");
     package.permissions = ReadStringArray(manifest, "permissions");
+    package.quest = ReadQuestDeclaration(manifest, package.name);
     package.provenance = ModTrust_Verify(*archive);
     return package;
 }
@@ -456,6 +481,7 @@ std::unique_ptr<LoadedMod> LoadNativeMod(const NativeModPackage& package) {
     mod->name = package.name;
     mod->archivePath = package.archivePath;
     mod->requiredResources = package.requiredResources;
+    mod->quest = package.quest;
     mod->binaryHash = Hex(HashBytes(*package.binary));
     if (!mod->library.Load(*package.binary, mod->binaryHash)) {
         SPDLOG_ERROR("[ModApi] Native library for mod '{}' could not be loaded", package.name);
@@ -724,9 +750,14 @@ void ModLoader_LoadMods() {
                                       { "compatible", mod->compatible },
                                       { "hooks", mod->requiredHooks },
                                       { "behaviors", mod->requiredBehaviors } };
-        if (mod->compatible && HasRequiredResources(*mod)) {
-            InitMod(*mod);
+        if (!mod->compatible || !HasRequiredResources(*mod)) {
+            continue;
         }
+        // A mod whose quest can't be declared, such as a romhack whose world isn't built yet, runs as a plain mod
+        if (mod->quest.has_value() && !ModQuests_Declare(*mod->quest, mod->name, mod->archivePath)) {
+            SPDLOG_WARN("[ModApi] Mod '{}' runs without its quest, in every file", mod->name);
+        }
+        InitMod(*mod);
     }
     SaveJsonObject(GetCachePath(), nextCache);
 }

@@ -12,6 +12,7 @@
 #include "2s2h/ShipInit.hpp"
 #include "2s2h/ShipUtils.h"
 #include "2s2h/BenPort.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h"
 #include "2s2h/Rando/Spoiler/Spoiler.h"
 
@@ -67,10 +68,15 @@ typedef struct {
 #define SETUP_SEED_ICONS 5
 #define SETUP_SEED_ICON_SIZE 16
 #define SETUP_SEED_ICON_GAP 4
+#define SETUP_MODE_VANILLA 0
+#define SETUP_MODE_RANDO 1
+#define SETUP_MODE_FIRST_QUEST 2
 
 static s16 sRow = NEW_FILE_SETUP_ROW_PRESET;
 static s16 sAlpha = 0;
-static bool sIsRando = false;
+static s16 sMode = SETUP_MODE_VANILLA;
+static std::string sQuestDisplay;
+static s16 sQuestDisplayWidth = 0;
 static s16 sPresetIndex = 0;
 static std::vector<std::string> sPresetNames;
 static std::string sPresetDisplay;
@@ -97,8 +103,16 @@ static s16 sCursorTimer = 20;
 static const s16 sCursorPrimTargets[2][3] = { { 255, 255, 255 }, { 0, 255, 255 } };
 static const s16 sCursorEnvTargets[2][3] = { { 0, 0, 0 }, { 0, 150, 150 } };
 
+static bool IsRandoMode(void) {
+    return sMode == SETUP_MODE_RANDO;
+}
+
+static s16 GetModeCount(void) {
+    return (s16)(SETUP_MODE_FIRST_QUEST + ModQuests_Count());
+}
+
 static bool RowIsVisible(s16 row) {
-    return (row != NEW_FILE_SETUP_ROW_SEED) || sIsRando;
+    return (row != NEW_FILE_SETUP_ROW_SEED) || IsRandoMode();
 }
 
 static s16 NextVisibleRow(s16 row, s16 step) {
@@ -320,13 +334,21 @@ static void DrawSeedIcons(FileSelectState* fileSelect, uint32_t hash, s16 center
     CLOSE_DISPS(fileSelect->state.gfxCtx);
 }
 
-static void UpdatePresetDisplay(void) {
-    sPresetDisplay = sPresetNames.empty() ? "" : sPresetNames[sPresetIndex];
-
-    while (sPresetDisplay.length() > 4 && TextWidth(sPresetDisplay.c_str()) > SETUP_PRESET_TEXT_WIDTH) {
-        sPresetDisplay = sPresetDisplay.substr(0, sPresetDisplay.length() - 4) + "...";
+static std::string FitToCycler(std::string text) {
+    while (text.length() > 4 && TextWidth(text.c_str()) > SETUP_PRESET_TEXT_WIDTH) {
+        text = text.substr(0, text.length() - 4) + "...";
     }
+    return text;
+}
 
+static void UpdateQuestDisplay(void) {
+    sQuestDisplay =
+        sMode >= SETUP_MODE_FIRST_QUEST ? FitToCycler(ModQuests_GetName(sMode - SETUP_MODE_FIRST_QUEST)) : "";
+    sQuestDisplayWidth = TextWidth(sQuestDisplay.c_str());
+}
+
+static void UpdatePresetDisplay(void) {
+    sPresetDisplay = FitToCycler(sPresetNames.empty() ? "" : sPresetNames[sPresetIndex]);
     sPresetDisplayWidth = TextWidth(sPresetDisplay.c_str());
 }
 
@@ -354,10 +376,17 @@ static void ApplySelection(void) {
         PresetManager_ApplyPresetByName(sPresetNames[sPresetIndex]);
     }
 
-    CVarSetInteger("gRando.Enabled", sIsRando ? 1 : 0);
+    CVarSetInteger("gRando.Enabled", IsRandoMode() ? 1 : 0);
 
     // OnFileCreate reads the pair to decide whether to generate a seed or replay a spoiler
-    Rando::Spoiler::SelectSpoiler(sIsRando ? sSeedIndex : 0);
+    Rando::Spoiler::SelectSpoiler(IsRandoMode() ? sSeedIndex : 0);
+
+    // A mod quest's file plays the game's own way and remembers its quest
+    if (sMode >= SETUP_MODE_FIRST_QUEST) {
+        ModQuests_ChooseModQuest(sMode - SETUP_MODE_FIRST_QUEST);
+    } else {
+        ModQuests_ChooseGameQuest();
+    }
 
     CVarSave();
 }
@@ -417,7 +446,9 @@ extern "C" void FileSelect_UpdateNewFileSetup(GameState* thisx) {
     Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
 
     if (sRow == NEW_FILE_SETUP_ROW_MODE) {
-        sIsRando = !sIsRando;
+        s16 modeCount = GetModeCount();
+        sMode = (s16)((sMode + (right ? 1 : modeCount - 1)) % modeCount);
+        UpdateQuestDisplay();
     } else if (sRow == NEW_FILE_SETUP_ROW_SEED) {
         s16 seedCount = (s16)Rando::Spoiler::spoilerOptions.size();
         sSeedIndex = (s16)((sSeedIndex + (right ? 1 : seedCount - 1)) % seedCount);
@@ -425,6 +456,30 @@ extern "C" void FileSelect_UpdateNewFileSetup(GameState* thisx) {
         sPresetIndex = (s16)((sPresetIndex + (right ? 1 : presetCount - 1)) % presetCount);
         UpdatePresetDisplay();
     }
+}
+
+static void DrawModeChoicesSideBySide(FileSelectState* fileSelect, u8 alpha) {
+    s16 valueX = SETUP_VALUE_X;
+    for (s16 i = 0; i < (s16)ARRAY_COUNT(sModeChoices); i++) {
+        SetValueColor(fileSelect, i == sMode, sRow == NEW_FILE_SETUP_ROW_MODE, alpha);
+        DrawLabel(fileSelect, &sModeChoices[i], valueX, SETUP_VALUE_Y(NEW_FILE_SETUP_ROW_MODE));
+        valueX += sModeChoices[i].inkWidth + SETUP_VALUE_GAP;
+    }
+}
+
+// With mod quests the choices no longer fit side by side: one at a time, the quest by name
+static void DrawModeCycler(FileSelectState* fileSelect, u8 alpha) {
+    s16 modeY = SETUP_VALUE_Y(NEW_FILE_SETUP_ROW_MODE);
+
+    SetValueColor(fileSelect, true, sRow == NEW_FILE_SETUP_ROW_MODE, alpha);
+    DrawArrows(fileSelect, modeY);
+    if (sMode < SETUP_MODE_FIRST_QUEST) {
+        const SetupLabel* choice = &sModeChoices[sMode];
+        DrawLabel(fileSelect, choice, SETUP_CYCLER_CENTER_X - (choice->inkWidth / 2), modeY);
+        return;
+    }
+    DrawText(fileSelect, sQuestDisplay.c_str(), SETUP_CYCLER_CENTER_X - (sQuestDisplayWidth / 2), modeY - 1);
+    SetLabelCombine(fileSelect->state.gfxCtx);
 }
 
 extern "C" void FileSelect_DrawNewFileSetup(GameState* thisx) {
@@ -458,12 +513,10 @@ extern "C" void FileSelect_DrawNewFileSetup(GameState* thisx) {
         DrawDivider(fileSelect, SETUP_DIVIDER_Y(row), alpha);
     }
 
-    // Mode: both values side by side
-    s16 valueX = SETUP_VALUE_X;
-    for (s16 i = 0; i < (s16)ARRAY_COUNT(sModeChoices); i++) {
-        SetValueColor(fileSelect, i == (sIsRando ? 1 : 0), sRow == NEW_FILE_SETUP_ROW_MODE, alpha);
-        DrawLabel(fileSelect, &sModeChoices[i], valueX, SETUP_VALUE_Y(NEW_FILE_SETUP_ROW_MODE));
-        valueX += sModeChoices[i].inkWidth + SETUP_VALUE_GAP;
+    if (ModQuests_Count() == 0) {
+        DrawModeChoicesSideBySide(fileSelect, alpha);
+    } else {
+        DrawModeCycler(fileSelect, alpha);
     }
 
     // Seed: "Generate New" first, then every spoiler in the folder as its own icons
@@ -505,7 +558,8 @@ void RegisterNewFileSetup() {
 
         sRow = NEW_FILE_SETUP_ROW_PRESET;
         sAlpha = 0;
-        sIsRando = CVarGetInteger("gRando.Enabled", 0) != 0;
+        sMode = CVarGetInteger("gRando.Enabled", 0) != 0 ? SETUP_MODE_RANDO : SETUP_MODE_VANILLA;
+        UpdateQuestDisplay();
         RefreshPresetList();
         RefreshSeedList();
 

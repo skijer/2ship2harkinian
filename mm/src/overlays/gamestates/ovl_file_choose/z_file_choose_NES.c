@@ -15,6 +15,7 @@
 #include "misc/title_static/title_static.h"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
 #include "2s2h_assets.h"
 #include <string.h>
 #include "BenPort.h"
@@ -307,6 +308,9 @@ void FileSelect_UpdateMainMenu(GameState* thisx) {
                 this->nameEntryBoxPosX = 120;
                 this->nameEntryBoxAlpha = 0;
                 memcpy(&this->fileNames[this->buttonIndex], &sEmptyName, ARRAY_COUNT(sEmptyName));
+            } else if (!ModQuests_CanOpenFile(ModQuests_GetSlotQuest(this->buttonIndex))) {
+                // 2S2H [Unbound] a mod quest's file opens only while its mod is installed
+                Audio_PlaySfx(NA_SE_SY_FSEL_ERROR);
             } else {
                 Audio_PlaySfx(NA_SE_SY_FSEL_DECIDE_L);
                 this->actionTimer = 4;
@@ -2584,6 +2588,8 @@ void FileSelect_Init(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
     gFileSelectState = this;
     size_t size;
+
+    ModQuests_LeaveFile();
 
     GameState_SetFramerateDivisor(&this->state, 1);
     Matrix_Init(&this->state);

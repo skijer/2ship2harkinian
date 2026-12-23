@@ -3,6 +3,7 @@
 #include "Rando/MiscBehavior/ClockShuffle.h"
 #include "2s2h/ShipUtils.h"
 #include "2s2h/ShipInit.hpp"
+#include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ModApi/CustomEquipRegistry/CustomEquipRegistry.h"
 #include <cassert>
 
@@ -668,7 +669,17 @@ bool Rando::IsItemObtainable(RandoItemId randoItemId, RandoCheckId randoCheckId)
     return true;
 }
 
+static RandoItemId ResolveCheckItem(RandoItemId randoItemId, RandoCheckId randoCheckId) {
+    if (randoCheckId == RC_UNKNOWN) {
+        return randoItemId;
+    }
+    int32_t resolvedItem = randoItemId;
+    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnRandoResolveCheckItem>(randoCheckId, &resolvedItem);
+    return static_cast<RandoItemId>(resolvedItem);
+}
+
 RandoItemId Rando::ConvertItem(RandoItemId randoItemId, RandoCheckId randoCheckId) {
+    randoItemId = ResolveCheckItem(randoItemId, randoCheckId);
     if (IsItemObtainable(randoItemId, randoCheckId)) {
         switch (randoItemId) {
             case RI_TIME_PROGRESSIVE: {

@@ -2,6 +2,9 @@
 #include "Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h_assets.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
+#include "2s2h/ShipUtils.h"
+#include <cstring>
 
 extern "C" {
 #include "z64save.h"
@@ -139,6 +142,33 @@ Vtx sRandVtxData[20 * FILE_NUM_MAX];
 
 constexpr s16 RAND_ICON_HEIGHT = 16;
 constexpr s16 RAND_ICON_WIDTH = 32;
+constexpr s16 LABEL_CHAR_SIZE = 10;
+constexpr s16 LABEL_CENTERED_OFFSET = 10;
+
+// A mod quest's label, or nullptr for the game's own files.
+static const char* GetQuestLabel(int fileIndex) {
+    return ModQuests_GetFileLabel(ModQuests_GetSlotQuest(fileIndex));
+}
+
+// Rando files and mod quest files carry a label on the small box beside the name.
+static bool HasPlateLabel(int fileIndex) {
+    return isRando[fileIndex] || GetQuestLabel(fileIndex) != nullptr;
+}
+
+// Where the small box beside a file's name starts, following the file as File Select moves it.
+static void GetExtraInfoTopLeft(int fileIndex, int* posX, int* posY) {
+    int startY = 44 - (16 * fileIndex);
+
+    *posX = gFileSelectState->windowPosX + 163;
+    if ((gFileSelectState->configMode == 0x10) && (fileIndex == gFileSelectState->copyDestFileIndex)) {
+        *posY = gFileSelectState->fileNamesY[fileIndex] + 0x2C;
+    } else if (((gFileSelectState->configMode == 0x11) || (gFileSelectState->configMode == 0x12)) &&
+               (fileIndex == gFileSelectState->copyDestFileIndex)) {
+        *posY = gFileSelectState->buttonYOffsets[fileIndex] + startY;
+    } else {
+        *posY = startY + gFileSelectState->buttonYOffsets[fileIndex] + gFileSelectState->fileNamesY[fileIndex];
+    }
+}
 
 // Initialize all vtx data with dummy/default values
 void CreateRandSaveTypeVtxData() {
@@ -180,22 +210,12 @@ void CreateRandSaveTypeVtxData() {
 
 // Updates the vtx values on every draw to account for file info moving up/down
 void SetRandSaveTypeVtxData() {
-    int startY = 44;
     int vtxId = 0;
 
-    for (int i = 0; i < FILE_NUM_MAX; i++, startY -= 16, vtxId += 4) {
+    for (int i = 0; i < FILE_NUM_MAX; i++, vtxId += 4) {
+        int posX;
         int posY;
-        int posX = gFileSelectState->windowPosX + 163;
-
-        // Compute real Y position based on current file select state
-        if ((gFileSelectState->configMode == 0x10) && (i == gFileSelectState->copyDestFileIndex)) {
-            posY = gFileSelectState->fileNamesY[i] + 0x2C;
-        } else if (((gFileSelectState->configMode == 0x11) || (gFileSelectState->configMode == 0x12)) &&
-                   (i == gFileSelectState->copyDestFileIndex)) {
-            posY = gFileSelectState->buttonYOffsets[i] + startY;
-        } else {
-            posY = startY + gFileSelectState->buttonYOffsets[i] + gFileSelectState->fileNamesY[i];
-        }
+        GetExtraInfoTopLeft(i, &posX, &posY);
 
         /* Rand Icons */
         // 4 sets: Left aligned, Left aligned (shadow), Center aligned, Center aligned (shadow)
@@ -237,6 +257,98 @@ void SetRandSaveTypeVtxData() {
         sRandVtxData[vtxId + 1].v.tc[0] = sRandVtxData[vtxId + 3].v.tc[0] = 24 << 5;
         sRandVtxData[vtxId + 2].v.tc[1] = sRandVtxData[vtxId + 3].v.tc[1] = 12 << 5;
     }
+}
+
+static void SetCharQuad(Vtx* vtx, int left, int top) {
+    for (int corner = 0; corner < 4; corner++) {
+        vtx[corner] = {};
+        vtx[corner].v.ob[0] = left + ((corner & 1) ? LABEL_CHAR_SIZE : 0);
+        vtx[corner].v.ob[1] = top - ((corner & 2) ? LABEL_CHAR_SIZE : 0);
+        vtx[corner].v.tc[0] = (corner & 1) ? FONT_CHAR_TEX_WIDTH << 5 : 0;
+        vtx[corner].v.tc[1] = (corner & 2) ? FONT_CHAR_TEX_HEIGHT << 5 : 0;
+        vtx[corner].v.cn[0] = vtx[corner].v.cn[1] = vtx[corner].v.cn[2] = vtx[corner].v.cn[3] = 255;
+    }
+}
+
+static int GetLabelWidth(const char* label) {
+    int width = 0;
+    for (const char* c = label; *c != '\0'; c++) {
+        width += (int)(Ship_GetCharFontWidthNES((u8)*c) * LABEL_CHAR_SIZE / (f32)FONT_CHAR_TEX_WIDTH);
+    }
+    return width;
+}
+
+static void DrawLabelText(const char* label, int left, int top) {
+    const int length = (int)strlen(label);
+    Vtx* vtx = (Vtx*)GRAPH_ALLOC(gFileSelectState->state.gfxCtx, length * 4 * sizeof(Vtx));
+    int pen = left;
+
+    for (int i = 0; i < length; i++) {
+        SetCharQuad(&vtx[i * 4], pen, top);
+        pen += (int)(Ship_GetCharFontWidthNES((u8)label[i]) * LABEL_CHAR_SIZE / (f32)FONT_CHAR_TEX_WIDTH);
+    }
+
+    OPEN_DISPS(gFileSelectState->state.gfxCtx);
+    gSPVertex(POLY_OPA_DISP++, (uintptr_t)vtx, length * 4, 0);
+    for (int i = 0; i < length; i++) {
+        FileSelect_DrawTexQuadI4(gFileSelectState->state.gfxCtx, Ship_GetCharFontTextureNES(label[i]), i * 4);
+    }
+    CLOSE_DISPS(gFileSelectState->state.gfxCtx);
+}
+
+// The quest label sits where the Rand icon would, with the same shadow.
+static void DrawQuestLabel(int fileIndex, const char* label) {
+    int posX;
+    int posY;
+    GetExtraInfoTopLeft(fileIndex, &posX, &posY);
+
+    const bool isOwlSave = gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET];
+    const int iconLeft = posX + (isOwlSave ? 0 : LABEL_CENTERED_OFFSET);
+    const int left = iconLeft + (RAND_ICON_WIDTH - GetLabelWidth(label)) / 2;
+    const int top = posY - (RAND_ICON_HEIGHT - LABEL_CHAR_SIZE) / 2;
+    const u8 alpha = gFileSelectState->nameAlpha[fileIndex];
+
+    OPEN_DISPS(gFileSelectState->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
+                      PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, alpha);
+    CLOSE_DISPS(gFileSelectState->state.gfxCtx);
+    DrawLabelText(label, left + 1, top - 1);
+
+    OPEN_DISPS(gFileSelectState->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, alpha);
+    CLOSE_DISPS(gFileSelectState->state.gfxCtx);
+    DrawLabelText(label, left, top);
+}
+
+static void DrawRandIcon(int fileIndex) {
+    OPEN_DISPS(gFileSelectState->state.gfxCtx);
+
+    gDPLoadTextureBlock_4b(POLY_OPA_DISP++, gFileSelRandIconTex, G_IM_FMT_I, RAND_ICON_WIDTH, RAND_ICON_HEIGHT, 0,
+                           G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                           G_TX_NOLOD);
+
+    // Rand Icon (shadow)
+    gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, gFileSelectState->nameAlpha[fileIndex]);
+
+    if (gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET]) {
+        gSP1Quadrangle(POLY_OPA_DISP++, 4, 6, 7, 5, 0); // Left aligned
+    } else {
+        gSP1Quadrangle(POLY_OPA_DISP++, 12, 14, 15, 13, 0); // Centered
+    }
+
+    // Rand Icon
+    gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, gFileSelectState->nameAlpha[fileIndex]);
+
+    if (gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET]) {
+        gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0); // Left aligned
+    } else {
+        gSP1Quadrangle(POLY_OPA_DISP++, 8, 10, 11, 9, 0); // Centered
+    }
+
+    CLOSE_DISPS(gFileSelectState->state.gfxCtx);
 }
 
 void SpriteLoad(Rando::MiscBehavior::Sprite* sprite) {
@@ -313,9 +425,9 @@ void RegisterShoulds() {
     REGISTER_VB_SHOULD(VB_DRAW_FILE_SELECT_SMALL_EXTRA_INFO_BOX, {
         int fileIndex = va_arg(args, int);
 
-        // Bail out if not a rando save, or if the save is also an owl save
+        // Bail out if the save carries no label, or if the save is also an owl save
         // because owl saves already render the small box and large box
-        if (!isRando[fileIndex] || gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET]) {
+        if (!HasPlateLabel(fileIndex) || gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET]) {
             return;
         }
 
@@ -339,40 +451,27 @@ void RegisterShoulds() {
     REGISTER_VB_SHOULD(VB_DRAW_FILE_SELECT_EXTRA_INFO_DETAILS, {
         int fileIndex = va_arg(args, int);
 
-        if (!isRando[fileIndex]) {
+        if (!HasPlateLabel(fileIndex)) {
             return;
         }
 
-        DrawSeedHashSprites();
+        if (isRando[fileIndex]) {
+            DrawSeedHashSprites();
+        } else {
+            DrawQuestLabel(fileIndex, GetQuestLabel(fileIndex));
+        }
 
         SetRandSaveTypeVtxData();
 
         OPEN_DISPS(gFileSelectState->state.gfxCtx);
 
+        gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
 
         gSPVertex(POLY_OPA_DISP++, (uintptr_t)&sRandVtxData[20 * fileIndex], 20, 0);
 
-        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, gFileSelRandIconTex, G_IM_FMT_I, RAND_ICON_WIDTH, RAND_ICON_HEIGHT, 0,
-                               G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
-                               G_TX_NOLOD, G_TX_NOLOD);
-
-        // Rand Icon (shadow)
-        gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, gFileSelectState->nameAlpha[fileIndex]);
-
-        if (gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET]) {
-            gSP1Quadrangle(POLY_OPA_DISP++, 4, 6, 7, 5, 0); // Left aligned
-        } else {
-            gSP1Quadrangle(POLY_OPA_DISP++, 12, 14, 15, 13, 0); // Centered
-        }
-
-        // Rand Icon
-        gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, gFileSelectState->nameAlpha[fileIndex]);
-
-        if (gFileSelectState->isOwlSave[fileIndex + FILE_NUM_OWL_SAVE_OFFSET]) {
-            gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0); // Left aligned
-        } else {
-            gSP1Quadrangle(POLY_OPA_DISP++, 8, 10, 11, 9, 0); // Centered
+        if (isRando[fileIndex]) {
+            DrawRandIcon(fileIndex);
         }
 
         // Owl Icon
@@ -390,7 +489,7 @@ void RegisterShoulds() {
     REGISTER_VB_SHOULD(VB_DRAW_FILE_SELECT_OWL_SAVE_ICON, {
         int fileIndex = va_arg(args, int);
 
-        if (isRando[fileIndex]) {
+        if (HasPlateLabel(fileIndex)) {
             *should = false;
         }
     });

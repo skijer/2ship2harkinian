@@ -102,6 +102,8 @@ DEFINE_HOOK(OnSeqPlayerInit, (s32 playerIdx, s32 seqId));
 
 // Rando
 DEFINE_HOOK(OnRandoSeedGeneration, ());
+// The item a check gives as the rando resolves it, before it becomes the next level of a progressive chain.
+DEFINE_HOOK(OnRandoResolveCheckItem, (int32_t randoCheckId, int32_t* randoItemId));
 DEFINE_HOOK(OnTrapRoll, (uint32_t * candidateCount, void (**effect)(void)));
 
 DEFINE_HOOK(OnNetConnectionChanged, (bool connected))
@@ -143,3 +145,5 @@ DEFINE_HOOK(OnCustomItemOwnedChange, (const char* key, bool owned))
 DEFINE_HOOK(OnCustomItemReceive, (const char* key))
 DEFINE_HOOK(OnCustomEquipOwnedChange, (const char* key, bool owned))
 DEFINE_HOOK(OnRandoInfCustomChange, (const char* key, bool state))
+// A mod quest's hooks start or stop running; never gated, so its mod can put tables back on sleep.
+DEFINE_HOOK(OnModQuestAwake, (const char* quest, bool isAwake))

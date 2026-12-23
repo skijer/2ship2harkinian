@@ -1,6 +1,7 @@
 #include "2s2h/BenPort.h"
 #include "2s2h/resource/type/TextMM.h"
 #include "UnboundJson.h"
+#include "2s2h/ModApi/ModQuests/ModQuests.h"
 #include <message_data_static.h>
 #include <deque>
 #include <map>
@@ -87,6 +88,9 @@ void Load(Table& table, const char* binary, const char* jsonPath, bool credits) 
     }
     const auto overridePaths = resources->GetArchiveManager()->ListFiles(std::string("override/") + binary + "*");
     for (const auto& path : *overridePaths) {
+        if (ModQuests_IsPathAsleep(path.c_str())) {
+            continue;
+        }
         auto override = std::dynamic_pointer_cast<SOH::TextMM>(resources->LoadResource(path));
         if (override) {
             for (const auto& row : override->messages) {
@@ -153,4 +157,14 @@ extern "C" void OTRMessage_Init() {
     }
     sMessageTableNES = sMessageTable.entries.data();
     sMessageTableCredits = sCreditsTable.entries.data();
+}
+// Reads the text again from the archives on top, as after a mod quest's world moved; never during play.
+extern "C" void OTRMessage_Reload() {
+    if (!sInitialized) {
+        return;
+    }
+    sMessageTable = {};
+    sCreditsTable = {};
+    sInitialized = false;
+    OTRMessage_Init();
 }

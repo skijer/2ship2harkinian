@@ -298,9 +298,10 @@ const char* DescribeOrigin(uint8_t origin) {
 
 void EnemySouls_OnEnemyRegistered(const S2HActorDefinition* definition, S2HCustomEnemy& enemy) {
     const uint8_t category = ReadCategory(definition);
-    const bool dropOnKill = HasGenericFields(definition) && definition->dropOnKill != 0;
+    // Every enemy but a boss drops a check on its first defeat, as vanilla enemies do; no mod opts in.
+    const bool hasDrop = category != S2H_ENEMY_CATEGORY_BOSS;
     enemy.soulCategory = S2H_ENEMY_CATEGORY_REGULAR;
-    enemy.dropCheck = dropOnKill ? RegisterDrop(enemy) : -1;
+    enemy.dropCheck = hasDrop ? RegisterDrop(enemy) : -1;
     if (category != S2H_ENEMY_CATEGORY_REGULAR) {
         enemy.flags |= S2H_ACTOR_ENEMY_MINIBOSS;
     }

@@ -46,6 +46,7 @@
 #endif
 #include "Extractor/Extract.h"
 #include "2s2h/ModApi/AssetSetup/AssetSetup.h"
+#include "2s2h/ModApi/TestSpeed/TestSpeed.h"
 // OTRTODO
 // #include <functions.h>
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
@@ -1340,7 +1341,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
     int original_fps = 60 / R_UPDATE_RATE;
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
 
-    const bool isTurboTest = FleetFieldTest_IsTurbo();
+    const bool isTurboTest = TestSpeed_IsUncapped();
     if (target_fps == 20 || original_fps > target_fps || isTurboTest) {
         fps = original_fps;
     }

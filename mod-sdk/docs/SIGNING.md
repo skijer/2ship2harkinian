@@ -76,7 +76,7 @@ game's services:
 | Permission | What the player sees |
 | --- | --- |
 | `microphone` | Asked once per mod (kept in `mods/.2ship-mod-permissions.json`); an icon with the mod's name shows while it records |
-| `files` | Asked every time: a file is only read once the player picks it, and writes only land in `mods/` |
+| `files` | Asked every time: a file is only read once the player picks it (whole with `PickUserFile`, in ranges with `OpenUserFile`), and writes only land in `mods/` |
 
 The game identifies the calling mod by the binary the call comes from, so one mod cannot use another's
 permission. The scan refuses a mod whose code calls a service its manifest does not declare.
